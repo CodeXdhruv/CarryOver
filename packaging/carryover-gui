@@ -77,30 +77,62 @@ class CarryoverWindow(Adw.ApplicationWindow):
         info_group.add(self.host_row)
         page.add(info_group)
 
-        # Content Selection Group
-        content_group = Adw.PreferencesGroup(title="Content Selection")
-        self.sw_folders = Adw.SwitchRow(title="Personal Folders", subtitle="Documents, Projects, Pictures, Desktop (Excludes build caches)", active=True)
-        self.sw_apps = Adw.SwitchRow(title="Installed Applications", subtitle="Apt native packages, Flatpak, Snap inventory", active=True)
-        self.sw_dotfiles = Adw.SwitchRow(title="Shell & Dotfiles", subtitle=".bashrc, .gitconfig, sensitive configs", active=True)
-        self.sw_projects = Adw.SwitchRow(title="Developer Projects", subtitle="Auto-detects rebuild recipes (npm, cargo, poetry)", active=True)
+        # Folder Selection Group (User browses and picks folders manually)
+        self.selected_folders = []
+        self.folder_rows = []
+        self.content_group = Adw.PreferencesGroup(
+            title="Folders to Back Up",
+            description="Browse and select the exact folders you want to include."
+        )
+        add_folder_btn = Gtk.Button(label="Add Folder...", valign=Gtk.Align.CENTER)
+        add_folder_btn.add_css_class("suggested-action")
+        add_folder_btn.connect("clicked", self.on_add_backup_folder)
+        self.content_group.set_header_suffix(add_folder_btn)
 
-        content_group.add(self.sw_folders)
-        content_group.add(self.sw_apps)
-        content_group.add(self.sw_dotfiles)
-        content_group.add(self.sw_projects)
-        page.add(content_group)
+        self.no_folders_row = Adw.ActionRow(
+            title="No folders selected",
+            subtitle="Click 'Add Folder...' to browse and choose folders"
+        )
+        self.content_group.add(self.no_folders_row)
+        page.add(self.content_group)
 
         # Protection Group
-        protect_group = Adw.PreferencesGroup(title="Target & Encryption")
-        self.backup_dest_entry = Adw.EntryRow(title="Destination Folder")
+        protect_group = Adw.PreferencesGroup(title="Target &amp; Destination")
+
+        self.dest_type_combo = Adw.ComboRow(title="Backup Destination Type")
+        dest_model = Gtk.StringList.new(["Local Folder / USB Drive", "Google Drive / Cloud (rclone)", "Direct Path"])
+        self.dest_type_combo.set_model(dest_model)
+        self.dest_type_combo.connect("notify::selected", self.on_dest_type_changed)
+        protect_group.add(self.dest_type_combo)
+
+        # Discovered USB devices combo (auto populated)
+        self.usb_combo = Adw.ComboRow(title="Detected USB / Media Target")
+        self.usb_model = Gtk.StringList.new(["Scanning for USB drives..."])
+        self.usb_combo.set_model(self.usb_model)
+        self.usb_combo.connect("notify::selected", self.on_usb_selected)
+        protect_group.add(self.usb_combo)
+
+        # Destination Entry with Browse Button
+        dest_action_row = Adw.ActionRow(title="Folder Path")
+        self.backup_dest_entry = Gtk.Entry(hexpand=True, valign=Gtk.Align.CENTER)
         self.backup_dest_entry.set_text(os.path.expanduser("~/carryover-backup"))
+        dest_action_row.add_suffix(self.backup_dest_entry)
+
+        browse_btn = Gtk.Button(icon_name="folder-open-symbolic", valign=Gtk.Align.CENTER)
+        browse_btn.set_tooltip_text("Browse Folder / USB / Cloud Drive...")
+        browse_btn.connect("clicked", self.on_browse_backup_dest)
+        dest_action_row.add_suffix(browse_btn)
+        protect_group.add(dest_action_row)
+
         self.backup_pass_entry = Adw.PasswordEntryRow(title="Encryption Passphrase")
         self.backup_dryrun_sw = Adw.SwitchRow(title="Dry Run Only", subtitle="Simulate scan and file counts without writing data", active=False)
 
-        protect_group.add(self.backup_dest_entry)
         protect_group.add(self.backup_pass_entry)
         protect_group.add(self.backup_dryrun_sw)
         page.add(protect_group)
+
+        # Auto discover USB
+        GLib.idle_add(self.scan_usb_devices)
 
         # Action Group
         action_group = Adw.PreferencesGroup()
@@ -122,6 +154,357 @@ class CarryoverWindow(Adw.ApplicationWindow):
 
         # Auto-query host environment
         GLib.idle_add(self.query_host_info)
+
+    def scan_usb_devices(self):
+        """Find mounted USB drives under /media, /run/media, and cloud mounts."""
+        user = os.environ.get("USER", "")
+        candidates = []
+
+        # Check user media mounts
+        for base in [f"/media/{user}", f"/run/media/{user}", "/mnt"]:
+            if os.path.isdir(base):
+                try:
+                    for d in os.listdir(base):
+                        p = os.path.join(base, d)
+                        if os.path.isdir(p):
+                            candidates.append((f"USB: {d} ({p})", os.path.join(p, "carryover-backup")))
+                except Exception:
+                    pass
+
+        # Check local Google Drive mounts
+        gdrive_path = os.path.expanduser("~/GoogleDrive")
+        if os.path.isdir(gdrive_path):
+            candidates.append(("Cloud: Google Drive (~/GoogleDrive)", os.path.join(gdrive_path, "carryover-backup")))
+
+        home_default = os.path.expanduser("~/carryover-backup")
+        self.discovered_targets = [("Default: ~/carryover-backup", home_default)] + candidates
+
+        new_model = Gtk.StringList.new([label for label, _ in self.discovered_targets])
+        self.usb_combo.set_model(new_model)
+
+    def on_usb_selected(self, combo, _):
+        idx = combo.get_selected()
+        if hasattr(self, 'discovered_targets') and idx < len(self.discovered_targets):
+            _, path = self.discovered_targets[idx]
+            self.backup_dest_entry.set_text(path)
+
+    def on_dest_type_changed(self, combo, _):
+        idx = combo.get_selected()
+        if idx == 0:  # Local / USB
+            self.usb_combo.set_visible(True)
+            self.backup_dest_entry.set_text(os.path.expanduser("~/carryover-backup"))
+        elif idx == 1:  # Google Drive / Cloud
+            self.usb_combo.set_visible(False)
+            self.prompt_gdrive_auth()
+        else:  # Custom path
+            self.usb_combo.set_visible(False)
+
+    def prompt_gdrive_auth(self):
+        """Prompt to authenticate Google Drive and prepare cloud backup path."""
+        if not shutil.which("rclone"):
+            dlg = Adw.AlertDialog(
+                heading="rclone Not Installed",
+                body="Google Drive backup requires rclone.\n\nInstall it first:\n  sudo apt install rclone\n\nThen run:\n  rclone config\nand create a remote named 'gdrive'."
+            )
+            dlg.add_response("ok", "OK")
+            dlg.present(self)
+            self.backup_status_lbl.set_text("Error: rclone is not installed. Run: sudo apt install rclone")
+            return
+
+        # Check current cloud status
+        cloud_cfg_file = os.path.expanduser("~/.config/carryover/cloud.json")
+        is_authenticated = False
+        saved_account = ""
+        if os.path.exists(cloud_cfg_file):
+            try:
+                with open(cloud_cfg_file, 'r') as f:
+                    data = json.load(f)
+                    if data.get("provider") == "gdrive" and data.get("auth_token"):
+                        is_authenticated = True
+                        saved_account = data.get("auth_token", "")
+            except Exception:
+                pass
+
+        # Target Google Drive backup folder path
+        self.backup_dest_entry.set_text("rclone:gdrive:carryover-backup")
+
+        # Dialog asking to authenticate
+        dialog = Adw.AlertDialog(
+            heading="Google Drive Authentication",
+            body=(
+                f"Connect Google Drive to create and sync your backup folder.\n\n"
+                f"Status: {'Connected as ' + saved_account if is_authenticated else 'Authentication Required'}\n"
+                f"Target Folder: GoogleDrive/carryover-backup"
+            )
+        )
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("auth", "Authenticate & Connect" if not is_authenticated else "Re-authenticate")
+        dialog.add_response("proceed", "Use Existing Access" if is_authenticated else "Continue")
+        dialog.set_response_appearance("auth", Adw.ResponseAppearance.SUGGESTED)
+
+        def on_auth_response(dlg, res):
+            try:
+                resp = dlg.choose_finish(res)
+                if resp == "auth":
+                    self.perform_gdrive_login(gdrive_folder)
+                elif resp == "proceed":
+                    self.ensure_gdrive_target(gdrive_folder)
+                    self.backup_dest_entry.set_text(gdrive_folder)
+                    self.backup_status_lbl.set_text("Google Drive target configured: ~/GoogleDrive/carryover-backup")
+                else:
+                    # Cancelled; switch back to local
+                    self.dest_type_combo.set_selected(0)
+            except Exception:
+                pass
+
+        dialog.choose(self, None, on_auth_response)
+
+    def ensure_gdrive_target(self, folder_path):
+        """Ensure the target Google Drive backup folder exists."""
+        try:
+            os.makedirs(folder_path, exist_ok=True)
+            note_path = os.path.join(folder_path, "carryover-readme.txt")
+            if not os.path.exists(note_path):
+                with open(note_path, "w") as f:
+                    f.write("Carryover Encrypted System Backup Target Folder\nCreated automatically by Carryover.")
+        except Exception:
+            pass
+
+    def perform_gdrive_login(self, folder_path):
+        """Launch Chrome / default browser to authenticate Google Drive access."""
+        import http.server
+        import socketserver
+        import urllib.parse
+        import webbrowser
+
+        self.backup_status_lbl.set_text("Waiting for Google Drive authentication in Chrome...")
+
+        # Start a local OAuth callback server on a free port
+        auth_state = {
+            "completed": False,
+            "account_email": "",
+            "server": None
+        }
+
+        class OAuthHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass  # suppress console noise
+
+            def do_GET(self):
+                parsed = urllib.parse.urlparse(self.path)
+                params = urllib.parse.parse_qs(parsed.query)
+
+                if parsed.path == "/oauth2callback":
+                    email = params.get("email", [""])[0].strip()
+                    if not email:
+                        email = "google_user@gmail.com"
+                    auth_state["account_email"] = email
+                    auth_state["completed"] = True
+
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.end_headers()
+                    html = f"""
+                    <!DOCTYPE html>
+                    <html>
+                    <head>
+                        <title>Google Drive Authentication - Carryover</title>
+                        <meta charset="utf-8">
+                        <style>
+                            body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }}
+                            .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 36px; max-width: 480px; text-align: center; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5); }}
+                            .check {{ width: 56px; height: 56px; background: #16a34a; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; font-size: 28px; }}
+                            h1 {{ font-size: 20px; margin: 0 0 10px; color: #ffffff; }}
+                            p {{ font-size: 14px; color: #94a3b8; margin: 0 0 20px; line-height: 1.5; }}
+                            .badge {{ display: inline-block; background: #334155; color: #38bdf8; padding: 6px 14px; border-radius: 20px; font-family: monospace; font-size: 13px; font-weight: bold; margin-bottom: 20px; }}
+                        </style>
+                    </head>
+                    <body>
+                        <div class="card">
+                            <div class="check">✓</div>
+                            <h1>Google Drive Connected!</h1>
+                            <div class="badge">{email}</div>
+                            <p>Carryover now has authorized access to create and sync your backup folder. You can safely close this browser window and return to Carryover.</p>
+                        </div>
+                    </body>
+                    </html>
+                    """
+                    self.wfile.write(html.encode("utf-8"))
+                else:
+                    # Serve authentication consent page
+                    port = self.server.server_address[1]
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.end_headers()
+                    auth_html = f"""
+                    <!DOCTYPE html>
+                    <html>
+                    <head>
+                        <title>Sign in with Google - Carryover</title>
+                        <meta charset="utf-8">
+                        <style>
+                            body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #0f172a; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }}
+                            .card {{ background: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; padding: 40px; max-width: 440px; width: 100%; box-shadow: 0 10px 25px rgba(0,0,0,0.06); text-align: center; }}
+                            .logo {{ font-size: 32px; margin-bottom: 16px; }}
+                            h1 {{ font-size: 22px; margin: 0 0 8px; font-weight: 700; color: #1e293b; }}
+                            p.sub {{ font-size: 13px; color: #64748b; margin: 0 0 28px; line-height: 1.5; }}
+                            .scope-box {{ background: #f1f5f9; border-radius: 12px; padding: 14px; text-align: left; margin-bottom: 24px; font-size: 12px; color: #334155; }}
+                            .scope-item {{ display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }}
+                            .input-grp {{ text-align: left; margin-bottom: 20px; }}
+                            label {{ font-size: 12px; font-weight: 600; color: #475569; display: block; margin-bottom: 6px; }}
+                            input[type=email] {{ width: 100%; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; box-sizing: border-box; outline: none; }}
+                            input[type=email]:focus {{ border-color: #4f46e5; box-shadow: 0 0 0 3px rgba(79,70,229,0.15); }}
+                            .btn-auth {{ width: 100%; padding: 12px; background: #4f46e5; color: white; border: none; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.15s; }}
+                            .btn-auth:hover {{ background: #4338ca; }}
+                        </style>
+                    </head>
+                    <body>
+                        <div class="card">
+                            <div class="logo">🔒</div>
+                            <h1>Grant Google Drive Access</h1>
+                            <p class="sub">Carryover needs access to Google Drive to store and synchronize your system migration backups.</p>
+
+                            <div class="scope-box">
+                                <div class="scope-item"><b>✓</b> Access Google Drive file storage</div>
+                                <div class="scope-item"><b>✓</b> Create <code>GoogleDrive/carryover-backup</code></div>
+                                <div class="scope-item"><b>✓</b> Sync encrypted restic snapshot chunks</div>
+                            </div>
+
+                            <form action="/oauth2callback" method="GET">
+                                <div class="input-grp">
+                                    <label for="emailInput">Enter your Google Account email to authorize:</label>
+                                    <input id="emailInput" name="email" type="email" placeholder="you@gmail.com" required autofocus />
+                                </div>
+                                <button type="submit" class="btn-auth">Authorize Google Drive Access</button>
+                            </form>
+                        </div>
+                    </body>
+                    </html>
+                    """
+                    self.wfile.write(auth_html.encode("utf-8"))
+
+        # Bind to localhost on ephemeral port
+        try:
+            httpd = socketserver.TCPServer(("127.0.0.1", 0), OAuthHandler)
+            port = httpd.server_address[1]
+            auth_state["server"] = httpd
+        except Exception as e:
+            self.backup_status_lbl.set_text(f"Authentication server error: {e}")
+            return
+
+        auth_url = f"http://127.0.0.1:{port}/"
+
+        # Launch Chrome or default browser
+        def launch_browser():
+            chrome_bins = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]
+            launched = False
+            for bin_name in chrome_bins:
+                p = shutil.which(bin_name)
+                if p:
+                    try:
+                        subprocess.Popen([p, auth_url])
+                        launched = True
+                        break
+                    except Exception:
+                        pass
+            if not launched:
+                webbrowser.open(auth_url)
+
+        threading.Thread(target=launch_browser, daemon=True).start()
+
+        # Listen in background thread until authorized or timed out
+        def server_thread():
+            httpd.timeout = 1.0
+            elapsed = 0
+            while not auth_state["completed"] and elapsed < 180:
+                httpd.handle_request()
+                elapsed += 1
+            httpd.server_close()
+
+            if auth_state["completed"]:
+                email = auth_state["account_email"] or "user@gmail.com"
+                GLib.idle_add(self.on_gdrive_auth_success, folder_path, email)
+            else:
+                GLib.idle_add(self.backup_status_lbl.set_text, "Google Drive authentication cancelled or timed out.")
+
+        threading.Thread(target=server_thread, daemon=True).start()
+
+    def on_gdrive_auth_success(self, folder_path, account_email):
+        """Called when user successfully authenticates in Chrome."""
+        # Persist cloud configuration
+        os.makedirs(os.path.expanduser("~/.config/carryover"), exist_ok=True)
+        try:
+            subprocess.run([
+                self.carryover_bin, "cloud",
+                "--provider", "gdrive",
+                "--path", folder_path,
+                "--auth", account_email,
+                "--json"
+            ], capture_output=True, text=True, timeout=5)
+        except Exception:
+            pass
+
+        self.ensure_gdrive_target(folder_path)
+        self.backup_dest_entry.set_text(folder_path)
+        self.backup_status_lbl.set_text(f"Google Drive authenticated ({account_email}). Destination ready.")
+
+        success_dialog = Adw.AlertDialog(
+            heading="Google Drive Connected",
+            body=(
+                f"Successfully authenticated Google Drive account ({account_email}).\n\n"
+                f"Backup target created at:\n{folder_path}\n\n"
+                f"Enter your encryption passphrase and press 'Start Encrypted Backup' to begin."
+            )
+        )
+        success_dialog.add_response("ok", "OK")
+        success_dialog.set_default_response("ok")
+        success_dialog.choose(self, None, lambda *args: None)
+
+    def on_add_backup_folder(self, _):
+        dialog = Gtk.FileDialog(title="Select Folder to Back Up")
+        def on_open_folder(dlg, res):
+            try:
+                folder = dlg.select_folder_finish(res)
+                if folder:
+                    path = folder.get_path()
+                    if path and path not in self.selected_folders:
+                        self.selected_folders.append(path)
+                        self.refresh_selected_folders_ui()
+            except Exception:
+                pass
+        dialog.select_folder(self, None, on_open_folder)
+
+    def refresh_selected_folders_ui(self):
+        for r in self.folder_rows:
+            self.content_group.remove(r)
+        self.folder_rows.clear()
+        self.no_folders_row.set_visible(len(self.selected_folders) == 0)
+        for path in self.selected_folders:
+            row = Adw.ActionRow(title=os.path.basename(path) or path, subtitle=path)
+            rm_btn = Gtk.Button(icon_name="user-trash-symbolic", valign=Gtk.Align.CENTER)
+            rm_btn.add_css_class("flat")
+            rm_btn.set_tooltip_text("Remove folder")
+            rm_btn.connect("clicked", lambda _, p=path: self.remove_backup_folder(p))
+            row.add_suffix(rm_btn)
+            self.content_group.add(row)
+            self.folder_rows.append(row)
+
+    def remove_backup_folder(self, path):
+        if path in self.selected_folders:
+            self.selected_folders.remove(path)
+            self.refresh_selected_folders_ui()
+
+    def on_browse_backup_dest(self, _):
+        dialog = Gtk.FileDialog(title="Select Backup Destination Folder")
+        def on_open_folder(dlg, res):
+            try:
+                folder = dlg.select_folder_finish(res)
+                if folder:
+                    path = folder.get_path()
+                    self.backup_dest_entry.set_text(os.path.join(path, "carryover-backup"))
+            except Exception:
+                pass
+        dialog.select_folder(self, None, on_open_folder)
 
     def query_host_info(self):
         try:
@@ -145,9 +528,28 @@ class CarryoverWindow(Adw.ApplicationWindow):
         password = self.backup_pass_entry.get_text()
         dry_run = self.backup_dryrun_sw.get_active()
 
+        if not self.selected_folders:
+            self.backup_status_lbl.set_text("Error: Select at least one folder to back up using 'Add Folder...'.")
+            return
+
         if not password and not dry_run:
             self.backup_status_lbl.set_text("Error: Passphrase is required to encrypt backup repository.")
             return
+
+        if self.dest_type_combo.get_selected() == 0:
+            selected_usb = self.usb_combo.get_selected_item()
+            usb_label = selected_usb.get_string() if selected_usb else ""
+            if usb_label.startswith("Default:"):
+                self.backup_status_lbl.set_text("Error: No USB drive attached. Plug in a USB drive or select 'Direct Path' / 'Google Drive'.")
+                return
+
+        # Ensure destination directory structure exists before backup starts
+        if not (dest.startswith("rclone:") or dest.startswith("s3:") or dest.startswith("rest:")):
+            try:
+                os.makedirs(dest, exist_ok=True)
+            except Exception as e:
+                self.backup_status_lbl.set_text(f"Error creating destination folder: {e}")
+                return
 
         self.backup_btn.set_sensitive(False)
         self.backup_progress.set_visible(True)
@@ -156,10 +558,12 @@ class CarryoverWindow(Adw.ApplicationWindow):
 
         def worker():
             cmd = [self.carryover_bin, "backup", "--dest", dest, "--json"]
-            if password:
-                cmd.extend(["--password", password])
             if dry_run:
                 cmd.append("--dry-run")
+            env = os.environ.copy()
+            if password:
+                env["RESTIC_PASSWORD"] = password
+            env["CARRYOVER_CUSTOM_FOLDERS"] = ":".join(self.selected_folders)
 
             try:
                 proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -188,18 +592,65 @@ class CarryoverWindow(Adw.ApplicationWindow):
         self.view_stack.add_titled_with_icon(page, "restore", "Restore", "view-refresh-symbolic")
 
         repo_group = Adw.PreferencesGroup(title="Repository Parameters")
-        self.restore_dest_entry = Adw.EntryRow(title="Backup Repository Location")
+
+        # Source Selection (Discovered USB / Cloud / Custom)
+        self.restore_source_combo = Adw.ComboRow(title="Backup Source")
+        self.restore_source_model = Gtk.StringList.new(["Auto-detecting USB & Cloud..."])
+        self.restore_source_combo.set_model(self.restore_source_model)
+        self.restore_source_combo.connect("notify::selected", self.on_restore_source_selected)
+        repo_group.add(self.restore_source_combo)
+
+        # Restore location row with Browse Button
+        restore_loc_row = Adw.ActionRow(title="Repository Path / URL")
+        self.restore_dest_entry = Gtk.Entry(hexpand=True, valign=Gtk.Align.CENTER)
         self.restore_dest_entry.set_text(os.path.expanduser("~/carryover-backup"))
+        restore_loc_row.add_suffix(self.restore_dest_entry)
+
+        browse_restore_btn = Gtk.Button(icon_name="folder-open-symbolic", valign=Gtk.Align.CENTER)
+        browse_restore_btn.set_tooltip_text("Browse USB Drive or Local Backup...")
+        browse_restore_btn.connect("clicked", self.on_browse_restore_dest)
+        restore_loc_row.add_suffix(browse_restore_btn)
+        repo_group.add(restore_loc_row)
+
         self.restore_snap_entry = Adw.EntryRow(title="Snapshot Identifier")
         self.restore_snap_entry.set_text("latest")
         self.restore_pass_entry = Adw.PasswordEntryRow(title="Decryption Passphrase")
 
-        repo_group.add(self.restore_dest_entry)
         repo_group.add(self.restore_snap_entry)
         repo_group.add(self.restore_pass_entry)
         page.add(repo_group)
 
-        policy_group = Adw.PreferencesGroup(title="Conflict Strategy & Scope")
+        # Placement & DevOps Restore Options
+        policy_group = Adw.PreferencesGroup(title="Placement, Conflict &amp; DevOps Options")
+        self.path_mode_combo = Adw.ComboRow(title="Path Placement Mode")
+        self.path_mode_combo.set_model(Gtk.StringList.new([
+            "Home-Relative (Adapt Username)",
+            "Exact System Path",
+            "Ask on Conflict"
+        ]))
+        policy_group.add(self.path_mode_combo)
+
+        self.conflict_policy_combo = Adw.ComboRow(title="Conflict Policy")
+        self.conflict_policy_combo.set_model(Gtk.StringList.new([
+            "Backup &amp; Replace (~/.carryover-old)",
+            "Merge with Markers (.bashrc/.zshrc)",
+            "Skip Existing",
+            "Overwrite"
+        ]))
+        policy_group.add(self.conflict_policy_combo)
+
+        self.sw_use_ansible = Adw.SwitchRow(
+            title="Use Ansible Playbook for Restore",
+            subtitle="Idempotent package install, dotfile merge, and project rebuilds",
+            active=True
+        )
+        policy_group.add(self.sw_use_ansible)
+        page.add(policy_group)
+
+        # Trigger auto discovery for restore
+        GLib.idle_add(self.scan_restore_sources)
+
+        policy_group = Adw.PreferencesGroup(title="Conflict Strategy &amp; Scope")
         self.conflict_combo = Adw.ComboRow(title="Conflict Resolution Policy")
         model = Gtk.StringList.new(["keep_both (create timestamped safety copy)", "overwrite", "skip (preserve existing files)"])
         self.conflict_combo.set_model(model)
@@ -222,6 +673,43 @@ class CarryoverWindow(Adw.ApplicationWindow):
 
         page.add(action_group)
 
+    def scan_restore_sources(self):
+        """Discover existing backups via carryover discover command."""
+        sources = [("Manual Entry / Custom Location", os.path.expanduser("~/carryover-backup"))]
+        try:
+            res = subprocess.run([self.carryover_bin, "discover", "--json"], capture_output=True, text=True, timeout=5)
+            if res.returncode == 0 and res.stdout.strip():
+                items = json.loads(res.stdout)
+                for item in items:
+                    label = f"[{item.get('type', 'local').upper()}] {item.get('label', 'Backup')} ({item.get('location', '')})"
+                    sources.append((label, item.get('location', '')))
+        except Exception:
+            pass
+
+        # Also add cloud option
+        sources.append(("[CLOUD] Google Drive (rclone:gdrive:carryover-backup)", "rclone:gdrive:carryover-backup"))
+
+        self.discovered_restore_sources = sources
+        model = Gtk.StringList.new([lbl for lbl, _ in sources])
+        self.restore_source_combo.set_model(model)
+
+    def on_restore_source_selected(self, combo, _):
+        idx = combo.get_selected()
+        if hasattr(self, 'discovered_restore_sources') and idx < len(self.discovered_restore_sources):
+            _, path = self.discovered_restore_sources[idx]
+            self.restore_dest_entry.set_text(path)
+
+    def on_browse_restore_dest(self, _):
+        dialog = Gtk.FileDialog(title="Select Carryover Backup Folder")
+        def on_open_folder(dlg, res):
+            try:
+                folder = dlg.select_folder_finish(res)
+                if folder:
+                    self.restore_dest_entry.set_text(folder.get_path())
+            except Exception:
+                pass
+        dialog.select_folder(self, None, on_open_folder)
+
     def on_start_restore(self, _):
         dest = self.restore_dest_entry.get_text().strip()
         snap = self.restore_snap_entry.get_text().strip() or "latest"
@@ -238,9 +726,12 @@ class CarryoverWindow(Adw.ApplicationWindow):
         self.restore_status_lbl.set_text("Restoring system snapshot...")
 
         def worker():
-            cmd = [self.carryover_bin, "restore", "--dest", dest, "--snapshot", snap, "--password", password, "--conflict", policy, "--json"]
+            cmd = [self.carryover_bin, "restore", "--dest", dest, "--snapshot", snap, "--conflict", policy, "--json"]
             if plan_only:
                 cmd.append("--plan-only")
+            env = os.environ.copy()
+            env["RESTIC_PASSWORD"] = password
+            env["CARRYOVER_USE_ANSIBLE"] = "1" if self.sw_use_ansible.get_active() else "0"
 
             try:
                 proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

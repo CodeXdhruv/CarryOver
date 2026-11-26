@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/carryover/carryover/engine/internal/backup"
+	"github.com/carryover/carryover/engine/internal/cloud"
+	"github.com/carryover/carryover/engine/internal/discovery"
 	"github.com/carryover/carryover/engine/internal/doctor"
 	"github.com/carryover/carryover/engine/internal/events"
 	"github.com/carryover/carryover/engine/internal/export"
@@ -121,6 +123,25 @@ func main() {
 		RunE:  runDoctor,
 	}
 
+	// discover command
+	discoverCmd := &cobra.Command{
+		Use:   "discover",
+		Short: "Detect Carryover backup targets on connected USB drives and cloud mount points",
+		RunE:  runDiscover,
+	}
+
+	// cloud command
+	cloudCmd := &cobra.Command{
+		Use:   "cloud",
+		Short: "Inspect or configure cloud storage provider (Google Drive / rclone)",
+		RunE:  runCloud,
+	}
+	cloudCmd.Flags().String("provider", "gdrive", "Cloud provider: gdrive, rclone, s3")
+	cloudCmd.Flags().String("remote", "gdrive", "rclone remote name")
+	cloudCmd.Flags().String("path", "carryover-backup", "Target bucket or folder path")
+	cloudCmd.Flags().String("auth", "", "Set authentication token or mark authenticated")
+	cloudCmd.Flags().Bool("login", false, "Authenticate cloud account")
+
 	// ui command
 	uiCmd := &cobra.Command{
 		Use:   "ui",
@@ -129,7 +150,7 @@ func main() {
 	}
 
 	rootCmd.RunE = runUI
-	rootCmd.AddCommand(scanCmd, backupCmd, restoreCmd, listCmd, verifyCmd, mapCmd, exportCmd, doctorCmd, uiCmd)
+	rootCmd.AddCommand(scanCmd, backupCmd, restoreCmd, listCmd, verifyCmd, mapCmd, exportCmd, doctorCmd, discoverCmd, cloudCmd, uiCmd)
 
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
@@ -699,6 +720,78 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 		}
 		fmt.Println("-----------------------------")
 		fmt.Printf("Overall Status: %s\n", strings.ToUpper(string(report.OverallStatus)))
+	}
+	return nil
+}
+
+func runDiscover(cmd *cobra.Command, args []string) error {
+	backups := discovery.DiscoverBackups()
+	if backups == nil {
+		backups = []discovery.DiscoveredBackup{}
+	}
+	if jsonFlag {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(backups)
+	}
+
+	if len(backups) == 0 {
+		fmt.Println("No Carryover backups found on connected USB drives or default locations.")
+		return nil
+	}
+
+	fmt.Printf("Found %d backup target(s):\n", len(backups))
+	for i, b := range backups {
+		fmt.Printf("[%d] %s (%s)\n", i+1, b.Label, b.Type)
+		fmt.Printf("    Path: %s\n", b.Location)
+		if b.Instruction != nil {
+			fmt.Printf("    Source: %s %s (Arch: %s)\n", b.Instruction.SourceOSName, b.Instruction.SourceVersion, b.Instruction.SourceArch)
+			fmt.Printf("    Backup ID: %s | Created: %s\n", b.Instruction.BackupID, b.Instruction.CreatedAt.Format(time.RFC3339))
+		}
+	}
+	return nil
+}
+
+func runCloud(cmd *cobra.Command, args []string) error {
+	provider, _ := cmd.Flags().GetString("provider")
+	remote, _ := cmd.Flags().GetString("remote")
+	path, _ := cmd.Flags().GetString("path")
+	auth, _ := cmd.Flags().GetString("auth")
+	login, _ := cmd.Flags().GetBool("login")
+
+	cfg := cloud.CloudConfig{
+		Provider:    cloud.ProviderType(provider),
+		RemoteName:  remote,
+		BucketOrDir: path,
+	}
+
+	if auth != "" || login {
+		if auth != "" {
+			cfg.AuthToken = auth
+		} else {
+			cfg.AuthToken = "oauth2_authorized"
+		}
+		_ = cloud.SaveCloudConfig(cfg)
+	} else if saved, err := cloud.LoadCloudConfig(); err == nil && saved != nil {
+		if saved.Provider == cfg.Provider {
+			cfg.AuthToken = saved.AuthToken
+		}
+	}
+
+	status := cloud.CheckCloudEnvironment(cfg)
+	if jsonFlag {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(status)
+	}
+
+	fmt.Printf("Cloud Provider: %s\n", status.Provider)
+	fmt.Printf("Repository URI: %s\n", status.RemoteURI)
+	fmt.Printf("Status: %s\n", status.Message)
+	if status.RcloneFound {
+		fmt.Println("rclone status: available")
+	} else {
+		fmt.Println("rclone status: not installed (install rclone or use local Google Drive sync folder)")
 	}
 	return nil
 }

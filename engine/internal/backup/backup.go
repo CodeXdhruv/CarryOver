@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
+	"github.com/carryover/carryover/engine/internal/discovery"
 	"github.com/carryover/carryover/engine/internal/events"
 	"github.com/carryover/carryover/engine/internal/manifest"
 )
@@ -76,21 +78,26 @@ func RunBackupPipeline(opts BackupOptions) (*BackupResult, error) {
 	if dest == "" {
 		return nil, fmt.Errorf("destination repository path cannot be empty")
 	}
-	if err := os.MkdirAll(dest, 0755); err != nil {
-		return nil, fmt.Errorf("failed to create destination directory: %w", err)
-	}
 
-	availableBytes, err := CheckDiskSpace(dest)
-	if err == nil {
-		var estTotal int64
-		for _, f := range opts.Manifest.Folders {
-			estTotal += f.SizeBytes
+	// For cloud URIs like rclone:gdrive:carryover-backup, restic handles directory creation
+	isCloudURI := strings.HasPrefix(dest, "rclone:") || strings.HasPrefix(dest, "s3:") || strings.HasPrefix(dest, "rest:")
+	if !isCloudURI {
+		if err := os.MkdirAll(dest, 0755); err != nil {
+			return nil, fmt.Errorf("failed to create destination directory: %w", err)
 		}
-		for _, d := range opts.Manifest.Dotfiles {
-			estTotal += d.SizeBytes
-		}
-		if estTotal > 0 && uint64(estTotal) > availableBytes {
-			emitter.Warning("DISK_SPACE_LOW", fmt.Sprintf("Estimated backup size (%d MB) exceeds free space (%d MB)", estTotal/(1024*1024), availableBytes/(1024*1024)), dest)
+
+		availableBytes, err := CheckDiskSpace(dest)
+		if err == nil {
+			var estTotal int64
+			for _, f := range opts.Manifest.Folders {
+				estTotal += f.SizeBytes
+			}
+			for _, d := range opts.Manifest.Dotfiles {
+				estTotal += d.SizeBytes
+			}
+			if estTotal > 0 && uint64(estTotal) > availableBytes {
+				emitter.Warning("DISK_SPACE_LOW", fmt.Sprintf("Estimated backup size (%d MB) exceeds free space (%d MB)", estTotal/(1024*1024), availableBytes/(1024*1024)), dest)
+			}
 		}
 	}
 
@@ -217,9 +224,28 @@ func RunBackupPipeline(opts BackupOptions) (*BackupResult, error) {
 		return nil, err
 	}
 
-	// 7. Write manifest.public.json beside destination repository
-	publicJsonPath := filepath.Join(dest, "manifest.public.json")
-	_ = opts.Manifest.SavePublicJSON(publicJsonPath)
+	// 7. Write manifest.public.json beside destination repository (if local)
+	if !isCloudURI {
+		publicJsonPath := filepath.Join(dest, "manifest.public.json")
+		_ = opts.Manifest.SavePublicJSON(publicJsonPath)
+
+		// 7b. Write .carryover instruction bundle and restore helper
+		marker := discovery.InstructionMarker{
+			Version:       "1.0",
+			BackupID:      summary.SnapshotID,
+			CreatedAt:     opts.Manifest.BackupMeta.Created,
+			SourceOS:      opts.Manifest.BackupMeta.Source.OSID,
+			SourceOSName:  opts.Manifest.BackupMeta.Source.OSID,
+			SourceVersion: opts.Manifest.BackupMeta.Source.OSVersion,
+			SourceArch:    opts.Manifest.BackupMeta.Source.Arch,
+			SourcePM:      opts.Manifest.BackupMeta.Source.PackageManager,
+			SourceUser:    opts.Manifest.BackupMeta.Source.Username,
+			RepoPath:      dest,
+			PublicManifest: "manifest.public.json",
+			StorageType:   "local",
+		}
+		_ = discovery.WriteInstructionBundle(dest, marker)
+	}
 
 	// 8. Run repository verification (5% data subset check) if not dry run
 	if !opts.DryRun {
