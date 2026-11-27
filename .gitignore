@@ -33,3 +33,9 @@ Thumbs.db
 __pycache__/
 *.pyc
 *-manifest.yaml
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.tfstate.lock.info
