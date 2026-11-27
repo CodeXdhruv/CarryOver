@@ -7,11 +7,13 @@ Built with Libadwaita & GTK4 for native Debian / Ubuntu desktop integration.
 import os
 import sys
 import json
+import math
 import shutil
 import subprocess
 import threading
 from pathlib import Path
 
+import cairo
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
@@ -76,6 +78,49 @@ class CarryoverWindow(Adw.ApplicationWindow):
         self.host_row = Adw.ActionRow(title="Operating System", subtitle="Auditing host...")
         info_group.add(self.host_row)
         page.add(info_group)
+
+        # Smart Search & Directory Analyzer Group
+        self.smart_search_group = Adw.PreferencesGroup(
+            title="Smart Search &amp; Analyzer",
+            description="Analyze your home directory to get smart backup recommendations."
+        )
+        smart_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16, margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
+
+        self.smart_anim_phase = 0.0
+        self.smart_scanning = False
+        self.smart_scan_done = False
+        self.smart_anim_timer = None
+
+        self.smart_circle = Gtk.DrawingArea()
+        self.smart_circle.set_content_width(64)
+        self.smart_circle.set_content_height(64)
+        self.smart_circle.set_draw_func(self.draw_smart_circle)
+        smart_box.append(self.smart_circle)
+
+        smart_text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True, valign=Gtk.Align.CENTER)
+        self.smart_title_lbl = Gtk.Label(label="Ready to analyze directories", xalign=0)
+        self.smart_title_lbl.add_css_class("heading")
+        self.smart_sub_lbl = Gtk.Label(label="Click Smart Search to scan files, configs, and projects.", xalign=0, wrap=True)
+        self.smart_sub_lbl.add_css_class("caption")
+        self.smart_sub_lbl.add_css_class("dim-label")
+        smart_text_box.append(self.smart_title_lbl)
+        smart_text_box.append(self.smart_sub_lbl)
+        smart_box.append(smart_text_box)
+
+        self.smart_search_btn = Gtk.Button(label="Smart Search", valign=Gtk.Align.CENTER)
+        self.smart_search_btn.add_css_class("suggested-action")
+        self.smart_search_btn.add_css_class("pill")
+        self.smart_search_btn.connect("clicked", self.on_smart_search_clicked)
+        smart_box.append(self.smart_search_btn)
+
+        smart_card = Gtk.ListBox()
+        smart_card.add_css_class("boxed-list")
+        smart_card.set_selection_mode(Gtk.SelectionMode.NONE)
+        smart_card.append(smart_box)
+        self.smart_search_group.add(smart_card)
+
+        self.smart_results_rows = []
+        page.add(self.smart_search_group)
 
         # Folder Selection Group (User browses and picks folders manually)
         self.selected_folders = []
@@ -459,6 +504,179 @@ class CarryoverWindow(Adw.ApplicationWindow):
         success_dialog.add_response("ok", "OK")
         success_dialog.set_default_response("ok")
         success_dialog.choose(self, None, lambda *args: None)
+
+    def draw_smart_circle(self, area, cr, width, height):
+        """Render smooth animated SVG-style circular ring."""
+        cx, cy = width / 2.0, height / 2.0
+        radius = min(width, height) / 2.0 - 6.0
+
+        # Background track circle
+        cr.set_line_width(4.5)
+        cr.set_source_rgba(0.55, 0.58, 0.65, 0.22)
+        cr.arc(cx, cy, radius, 0, 2 * math.pi)
+        cr.stroke()
+
+        if self.smart_scanning:
+            # Smooth rotating primary arc
+            start = self.smart_anim_phase
+            span = math.pi * 1.15 + 0.45 * math.sin(self.smart_anim_phase * 1.6)
+            cr.set_line_cap(cairo.LINE_CAP_ROUND)
+            cr.set_line_width(4.5)
+            cr.set_source_rgba(0.21, 0.52, 0.89, 1.0)
+            cr.arc(cx, cy, radius, start, start + span)
+            cr.stroke()
+
+            # Inner counter-rotating accent arc
+            inner_r = radius - 8.0
+            cr.set_line_width(2.5)
+            cr.set_source_rgba(0.38, 0.72, 0.98, 0.75)
+            cr.arc(cx, cy, inner_r, -start * 1.4, -start * 1.4 + math.pi * 0.75)
+            cr.stroke()
+        elif self.smart_scan_done:
+            # Completed green ring + checkmark
+            cr.set_line_width(4.5)
+            cr.set_source_rgba(0.18, 0.76, 0.44, 1.0)
+            cr.arc(cx, cy, radius, 0, 2 * math.pi)
+            cr.stroke()
+
+            cr.set_line_cap(cairo.LINE_CAP_ROUND)
+            cr.set_line_join(cairo.LINE_JOIN_ROUND)
+            cr.set_line_width(3.5)
+            cr.move_to(cx - 8, cy + 1)
+            cr.line_to(cx - 2, cy + 7)
+            cr.line_to(cx + 9, cy - 6)
+            cr.stroke()
+        else:
+            # Idle subtle pulse ring
+            cr.set_line_width(3.5)
+            cr.set_source_rgba(0.21, 0.52, 0.89, 0.45)
+            cr.arc(cx, cy, radius, -math.pi / 2, math.pi * 0.8)
+            cr.stroke()
+
+    def _smart_anim_tick(self):
+        if not self.smart_scanning:
+            self.smart_anim_timer = None
+            return False
+        self.smart_anim_phase = (self.smart_anim_phase + 0.11) % (2 * math.pi)
+        self.smart_circle.queue_draw()
+        return True
+
+    def on_smart_search_clicked(self, _):
+        if self.smart_scanning:
+            return
+        self.smart_scanning = True
+        self.smart_scan_done = False
+        self.smart_search_btn.set_sensitive(False)
+        self.smart_search_btn.set_label("Analyzing...")
+        self.smart_title_lbl.set_text("Analyzing directories...")
+        self.smart_sub_lbl.set_text("Scanning home folders, dotfiles, and developer projects...")
+
+        for r in self.smart_results_rows:
+            self.smart_search_group.remove(r)
+        self.smart_results_rows.clear()
+
+        if self.smart_anim_timer is None:
+            self.smart_anim_timer = GLib.timeout_add(16, self._smart_anim_tick)
+
+        threading.Thread(target=self._run_smart_analysis, daemon=True).start()
+
+    def _format_size(self, num_bytes):
+        for unit in ("B", "KB", "MB", "GB"):
+            if num_bytes < 1024.0:
+                return f"{num_bytes:.1f} {unit}" if unit != "B" else f"{int(num_bytes)} B"
+            num_bytes /= 1024.0
+        return f"{num_bytes:.1f} TB"
+
+    def _dir_size_limited(self, path, max_files=1500):
+        total = 0
+        count = 0
+        try:
+            if os.path.isfile(path):
+                return os.path.getsize(path)
+            for root, _, files in os.walk(path):
+                for f in files:
+                    fp = os.path.join(root, f)
+                    try:
+                        total += os.path.getsize(fp)
+                    except OSError:
+                        pass
+                    count += 1
+                    if count >= max_files:
+                        return total
+        except OSError:
+            pass
+        return total
+
+    def _run_smart_analysis(self):
+        home = os.path.expanduser("~")
+        rules = [
+            ("Documents", True, "Personal documents and notes"),
+            ("Pictures", True, "Photos and personal media"),
+            ("Desktop", True, "Desktop files and shortcuts"),
+            ("Projects", True, "Developer repositories and source code"),
+            ("dev", True, "Developer workspace"),
+            (".ssh", True, "SSH keys and host configs"),
+            (".gnupg", True, "GPG encryption keys"),
+            (".config", True, "Application and desktop settings"),
+            (".bashrc", True, "Bash shell configuration"),
+            (".zshrc", True, "Zsh shell configuration"),
+            ("Downloads", False, "Optional: often contains large installers"),
+            (".cache", False, "Skip suggested: temporary application cache"),
+            ("node_modules", False, "Skip suggested: regenerable dependencies"),
+        ]
+
+        suggestions = []
+        seen = set()
+        for name, recommended, reason in rules:
+            full_path = os.path.join(home, name)
+            if os.path.exists(full_path) and full_path not in seen:
+                seen.add(full_path)
+                size_b = self._dir_size_limited(full_path)
+                suggestions.append({
+                    "name": name,
+                    "path": full_path,
+                    "recommended": recommended,
+                    "reason": reason,
+                    "size": self._format_size(size_b),
+                })
+
+        GLib.idle_add(self._on_smart_scan_complete, suggestions)
+
+    def _on_smart_scan_complete(self, suggestions):
+        self.smart_scanning = False
+        self.smart_scan_done = True
+        self.smart_circle.queue_draw()
+        self.smart_search_btn.set_sensitive(True)
+        self.smart_search_btn.set_label("Re-analyze")
+
+        rec_count = sum(1 for s in suggestions if s["recommended"])
+        self.smart_title_lbl.set_text(f"Analysis Complete · {len(suggestions)} items found")
+        self.smart_sub_lbl.set_text(f"{rec_count} recommended for backup. Toggle switches below to customize.")
+
+        for item in suggestions:
+            badge = "Recommended" if item["recommended"] else "Optional / Skip"
+            row = Adw.SwitchRow(
+                title=f"{item['name']} ({item['size']})",
+                subtitle=f"{badge} · {item['reason']}",
+                active=item["recommended"]
+            )
+            row.connect("notify::active", self._on_smart_row_toggled, item["path"])
+            self.smart_search_group.add(row)
+            self.smart_results_rows.append(row)
+
+            if item["recommended"] and item["path"] not in self.selected_folders:
+                self.selected_folders.append(item["path"])
+
+        self.refresh_selected_folders_ui()
+
+    def _on_smart_row_toggled(self, row, _, path):
+        if row.get_active():
+            if path not in self.selected_folders:
+                self.selected_folders.append(path)
+        else:
+            if path in self.selected_folders:
+                self.selected_folders.remove(path)
+        self.refresh_selected_folders_ui()
 
     def on_add_backup_folder(self, _):
         dialog = Gtk.FileDialog(title="Select Folder to Back Up")
