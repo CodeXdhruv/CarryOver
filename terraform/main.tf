@@ -13,7 +13,11 @@ provider "docker" {}
 variable "bundle_path" {
   description = "Host path to the Carryover USB/backup bundle"
   type        = string
-  default     = "${path.module}/../dist"
+  default     = ""
+}
+
+locals {
+  bundle_path = var.bundle_path != "" ? var.bundle_path : "${path.module}/../dist"
 }
 
 resource "docker_image" "ubuntu_old" {
@@ -36,7 +40,7 @@ resource "docker_container" "old_os_ubuntu" {
   image   = docker_image.ubuntu_old.image_id
   command = ["sleep", "infinity"]
   volumes {
-    host_path      = abspath(var.bundle_path)
+    host_path      = abspath(local.bundle_path)
     container_path = "/carryover-bundle"
   }
 }
@@ -46,7 +50,7 @@ resource "docker_container" "new_os_fedora" {
   image   = docker_image.fedora_new.image_id
   command = ["sleep", "infinity"]
   volumes {
-    host_path      = abspath(var.bundle_path)
+    host_path      = abspath(local.bundle_path)
     container_path = "/carryover-bundle"
   }
 }
@@ -56,7 +60,7 @@ resource "docker_container" "new_os_arch" {
   image   = docker_image.arch_new.image_id
   command = ["sleep", "infinity"]
   volumes {
-    host_path      = abspath(var.bundle_path)
+    host_path      = abspath(local.bundle_path)
     container_path = "/carryover-bundle"
   }
 }
