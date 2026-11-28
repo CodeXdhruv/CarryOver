@@ -1,108 +1,211 @@
-# Carryover
+# CarryOver
 
-> Minimal, production-quality Linux OS migration application. Switch operating systems without losing anything.
+CarryOver is a **Linux OS migration & cloud/USB backup** tool built on top of [restic](https://restic.net) and [rclone](https://rclone.org).  It provides both a powerful CLI and a friendly GTK GUI for creating encrypted backups and restoring them on a different machine.
 
 ---
 
-## What is Carryover?
+## Table of Contents
 
-Carryover backs up personal files, dotfiles, shell configuration, user-installed applications, and developer project rebuild recipes. It excludes regenerable folders (like `node_modules`, `venv`, `.gradle`, and `target`), encrypts data using pinned `restic`, and allows restoring onto any Linux distribution with automatic cross-distro package mapping.
+1. [Installation](#installation)
+2. [Configuration](#configuration)
+3. [CLI Usage](#cli-usage)
+4. [GUI Usage](#gui-usage)
+5. [Google Drive / Cloud Backups](#google‑drive‑cloud-backups)
+6. [Local / USB Backups](#local‑usb-backups)
+7. [Restoring a Backup](#restoring-a-backup)
+8. [Common Commands Cheat‑Sheet](#common-commands-cheat‑sheet)
+9. [Troubleshooting](#troubleshooting)
+10. [Contributing & License](#contributing--license)
 
-## Key Features
-
-- **Cross-Distro Package Mapping:** Automatically maps package names across `apt`, `dnf`, `pacman`, `zypper`, `flatpak`, and `snap`.
-- **Developer Rebuild Recipes:** Skips gigabytes of regenerable dependency directories and automatically generates rebuild commands (`npm ci`, `cargo fetch`, `poetry install`, etc.).
-- **Safe Dotfile Merging:** Timestamped backup copies of existing files into `~/.carryover-old/<timestamp>/`, with merge markers for `.bashrc`, `.zshrc`, and `.profile`.
-- **Engine-First Architecture:** Standalone Go binary CLI with JSON event streaming + lightweight Tauri UI.
-- **Zero Telemetry & Offline Capable:** Encrypted locally, no cloud dependencies required.
+---
 
 ## Installation
 
-### AppImage (Universal)
 ```bash
-chmod +x carryover-x86_64.AppImage
-./carryover-x86_64.AppImage
+# Install dependencies (go, restic, rclone, xclip/wl-clipboard for clipboard support)
+sudo apt-get update && sudo apt-get install -y git make wget curl gnupg
+
+# Install Go (latest)
+curl -fsSL https://go.dev/dl/$(curl -fsSL https://go.dev/VERSION?m=text).linux-amd64.tar.gz \
+    | sudo tar -C /usr/local -xzvf -
+export PATH=$PATH:/usr/local/go/bin
+
+# Clone the repository
+git clone git@github.com:CodeXdhruv/CarryOver.git ~/CarryOver
+cd ~/CarryOver
+
+# Build and install the .deb package (requires sudo)
+make package
+sudo dpkg -i dist/carryover_1.3.0_amd64.deb
 ```
 
-### Ubuntu / Debian (.deb)
+The `make package` target builds the Go binary, copies the GUI, and creates a `.deb` containing both.
+
+---
+
+## Configuration
+
+### Git (optional – for contributing)
 ```bash
-sudo dpkg -i carryover_amd64.deb
+# Set your identity (already done for this repo)
+git config --global user.name "codexdhruv"
+git config --global user.email "dhruvsen24@gmail.com"
 ```
 
-### Fedora / RHEL (.rpm)
-```bash
-sudo rpm -i carryover_x86_64.rpm
-```
+### rclone – Google Drive remote
+1. **Create a remote named `gdrive`** (the GUI will also trigger this step if the remote does not exist):
+   ```bash
+   rclone config create gdrive drive
+   ```
+   This opens your default browser, asks you to log in with a Google account, and stores the OAuth token in `~/.config/rclone/rclone.conf`.
+2. **Verify the remote:**
+   ```bash
+   rclone lsd gdrive:
+   ```
+   You should see the list of top‑level folders on your Drive.
+3. **Create the backup folder:**
+   ```bash
+   rclone mkdir gdrive:carryover-backup
+   ```
 
-### Arch Linux (AUR)
+---
+
+## CLI Usage
+
+CarryOver mirrors the `restic` command‑line interface but adds convenient flags.
+
+### Backup
 ```bash
-yay -S carryover-bin
+carryover backup \
+    --home /path/to/your/home          # source directory (default: $HOME)
+    --dest /path/to/backup/repo         # local path, USB mount, or rclone:<remote>:<folder>
+    --password "your‑passphrase"        # encryption passphrase (or set RESTIC_PASSWORD env var)
+    [--dry-run]                         # simulate without writing data
+```
+**Examples:**
+- Local folder: `carryover backup --home $HOME --dest /mnt/usb/backup --password "mySecret"`
+- Google Drive: `carryover backup --home $HOME --dest rclone:gdrive:carryover-backup --password "mySecret"`
+
+### Restore
+```bash
+carryover restore \
+    --dest /path/to/backup/repo         # same destination used for backup
+    [--snapshot <id|latest>]            # snapshot to restore (default: latest)
+    [--home /new/home]                  # where to place the restored files
+    --password "your‑passphrase"        # same passphrase used for backup
+    [--plan-only]                       # dry‑run – show what would be restored
+    [--yes]                             # skip interactive confirmation
+```
+**Example:**
+```bash
+RESTIC_PASSWORD="mySecret" carryover restore \
+    --dest rclone:gdrive:carryover-backup \
+    --snapshot latest \
+    --home /tmp/restore-target \
+    --yes
 ```
 
 ---
 
-## Quick Start (CLI)
+## GUI Usage
 
-### 1. Scan your system
-```bash
-# Scan and view human-readable summary
-carryover scan
+The GUI (`carryover-gui`) provides three tabs: **Backup**, **Restore**, and **Mapper**.
 
-# Scan and stream JSON events
-carryover scan --json
-
-# Save scan manifest to JSON or YAML
-carryover scan --out manifest.yaml
-```
-
-### 2. Create an encrypted backup
-```bash
-carryover backup --dest /media/usb/backup --password-file /path/to/key
-```
-
-### 3. Restore on new OS
-```bash
-# Dry run / preview
-carryover restore --dest /media/usb/backup --plan-only
-
-# Execute restore
-carryover restore --dest /media/usb/backup
-```
+1. **Launch the GUI**
+   ```bash
+   carryover-gui &
+   ```
+2. **Backup Tab**
+   - **Destination selector** – choose *Local folder*, *USB*, or *Google Drive*.
+   - If *Google Drive* is selected and `rclone` is not configured, the app will prompt you to install `rclone`.
+   - Click **Authenticate & Connect** – this opens a browser window for Google OAuth (handled by `rclone config create gdrive drive`).
+   - After successful authentication, the target folder `carryover-backup` is created automatically.
+   - Enter an *Encryption Passphrase* and click **Run Backup Pipeline**.
+3. **Restore Tab**
+   - Select the same destination (local, USB, or `rclone:gdrive:carryover-backup`).
+   - The app reads the stored `cloud.json` to know that the remote is already authorized.
+   - Provide the *Decryption Passphrase* (must match the backup’s passphrase) and click **Run Restore Pipeline**.
+   - The UI shows a plan, then restores files to the current home directory (or the location you specify).
+4. **Mapper Tab** – assists with translating package names across distributions (not required for basic backup/restore).
 
 ---
 
-## Architecture
+## Google Drive / Cloud Backups
 
-```
-carryover/
-├── engine/             # Go single-binary engine (CLI + business logic)
-│   ├── cmd/carryover/  # CLI entrypoint
-│   └── internal/       # scanner, manifest, backup, restore, mapper, events
-├── ui/                 # Tauri 2 + Svelte desktop UI
-├── schemas/            # JSON Schema for manifest (v1)
-├── packaging/          # AppImage, deb, rpm, flatpak recipes
-├── docker/             # Distro test lab containers
-└── tests/              # Unit tests, integration matrix, fixtures
-```
+- The GUI and CLI use the **`rclone:gdrive:<folder>`** URI scheme.
+- `rclone` handles all API communication; CarryOver only passes the remote path to `restic`.
+- **Important:** The first time you select Google Drive, you must complete the OAuth flow. After that the token is cached, and subsequent backups/restores are instantaneous.
+- If you want to change the Google account, click **Re‑authenticate** in the GUI or run `rclone config delete gdrive` and repeat the `rclone config create gdrive drive` step.
 
 ---
 
-## FAQ
+## Local / USB Backups
 
-#### Does Carryover backup `/etc` or the whole OS?
-No. Carryover is an application and personal configuration migration tool, not a full disk imaging tool like Timeshift or Clonezilla.
-
-#### How are sensitive items handled?
-SSH keys, GPG keys, and token files are flagged as sensitive, encrypted by default, and restored with strict file permissions (`0700` for `~/.ssh`, `0600` for keys).
+Simply point `--dest` (CLI) or the Destination dropdown (GUI) to a mounted directory, e.g., `/mnt/usb/backup`. The backup repository is a regular `restic` repo and can be inspected with `restic -r /mnt/usb/backup snapshots`.
 
 ---
 
-## Contributing
+## Restoring a Backup
 
-1. Clone repository
-2. Run `make build` and `make test`
-3. Submit a pull request following Conventional Commits
+1. **Identify the snapshot** you want to restore:
+   ```bash
+   restic -r rclone:gdrive:carryover-backup snapshots
+   ```
+2. **Dry‑run** to see the plan:
+   ```bash
+   RESTIC_PASSWORD="mySecret" carryover restore \
+       --dest rclone:gdrive:carryover-backup \
+       --snapshot <snapshot‑id> \
+       --plan-only
+   ```
+3. **Perform the restore** (replace `<snapshot‑id>` or use `latest`):
+   ```bash
+   RESTIC_PASSWORD="mySecret" carryover restore \
+       --dest rclone:gdrive:carryover-backup \
+       --snapshot latest \
+       --home /new/home \
+       --yes
+   ```
+   The files will appear under `/new/home` preserving the original directory tree.
 
-## License
+---
 
-MIT © 2026 Carryover Authors
+## Common Commands Cheat‑Sheet
+
+| Action | CLI | GUI |
+|--------|-----|-----|
+| **Create Google‑Drive remote** | `rclone config create gdrive drive` | *Backup → Google Drive → Authenticate & Connect* |
+| **Create backup** | `carryover backup --home $HOME --dest rclone:gdrive:carryover-backup --password "myPass"` | *Backup tab → Destination → Google Drive → Run Backup Pipeline* |
+| **List snapshots** | `restic -r rclone:gdrive:carryover-backup snapshots` | *Restore tab → Choose destination → List Snapshots* |
+| **Dry‑run restore** | `RESTIC_PASSWORD="myPass" carryover restore --dest rclone:gdrive:carryover-backup --snapshot latest --plan-only` | *Restore tab → Destination → Show Plan* |
+| **Full restore** | `RESTIC_PASSWORD="myPass" carryover restore --dest rclone:gdrive:carryover-backup --snapshot latest --yes` | *Restore tab → Destination → Run Restore Pipeline* |
+| **Push changes to GitHub** | `git push origin main` | N/A |
+| **Update repository** | `git pull && make package && sudo dpkg -i dist/carryover_*.deb` | N/A |
+
+---
+
+## Troubleshooting
+
+| Symptom | Likely Cause | Fix |
+|---------|--------------|-----|
+| `Error: either --password, --password-file, or RESTIC_PASSWORD env var is required` | Passphrase not passed to `carryover backup` (old GUI bug). | The GUI now sets `RESTIC_PASSWORD` in the subprocess environment. Use the latest version (`1.3.0`). |
+| Backup fails with *permission denied* on Google Drive | `rclone` remote not authenticated. | Click **Authenticate & Connect** again, or run `rclone config create gdrive drive` manually. |
+| Restore shows *no snapshots* | Wrong destination (e.g., pointing at a local folder instead of the remote). | Verify `--dest` matches the backup location (`rclone:gdrive:carryover-backup`). |
+| `ssh: Permission denied (publickey)` when pushing | Wrong SSH key being offered. | Ensure `~/.ssh/config` contains the `IdentityFile ~/.ssh/carryover_ed25519` block and reload the SSH agent (`ssh-add ~/.ssh/carryover_ed25519`). |
+| GUI freezes during Google auth | UI thread blocked. | The auth flow now runs in a background thread; update to the latest build. |
+
+If you encounter a different error, run the command with `--debug` or check `~/.config/carryover/cloud.json` for stored auth info.
+
+---
+
+## Contributing & License
+
+- Fork the repository, create a feature branch, and submit a Pull Request.
+- Follow the existing code style (Go for the engine, Python/GTK for the GUI).
+- Please keep the README up to date with any new flags or UI changes.
+
+CarryOver is released under the **MIT License**. See the `LICENSE` file for details.
+
+---
+
+*Happy backing up, and enjoy seamless migrations across machines!*
