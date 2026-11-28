@@ -271,7 +271,8 @@ class CarryoverWindow(Adw.ApplicationWindow):
                 pass
 
         # Target Google Drive backup folder path
-        self.backup_dest_entry.set_text("rclone:gdrive:carryover-backup")
+        gdrive_folder = "rclone:gdrive:carryover-backup"
+        self.backup_dest_entry.set_text(gdrive_folder)
 
         # Dialog asking to authenticate
         dialog = Adw.AlertDialog(
@@ -295,7 +296,7 @@ class CarryoverWindow(Adw.ApplicationWindow):
                 elif resp == "proceed":
                     self.ensure_gdrive_target(gdrive_folder)
                     self.backup_dest_entry.set_text(gdrive_folder)
-                    self.backup_status_lbl.set_text("Google Drive target configured: ~/GoogleDrive/carryover-backup")
+                    self.backup_status_lbl.set_text(f"Google Drive target configured: {gdrive_folder}")
                 else:
                     # Cancelled; switch back to local
                     self.dest_type_combo.set_selected(0)
@@ -307,172 +308,38 @@ class CarryoverWindow(Adw.ApplicationWindow):
     def ensure_gdrive_target(self, folder_path):
         """Ensure the target Google Drive backup folder exists."""
         try:
-            os.makedirs(folder_path, exist_ok=True)
-            note_path = os.path.join(folder_path, "carryover-readme.txt")
-            if not os.path.exists(note_path):
-                with open(note_path, "w") as f:
-                    f.write("Carryover Encrypted System Backup Target Folder\nCreated automatically by Carryover.")
+            if folder_path.startswith("rclone:"):
+                rclone_target = folder_path[len("rclone:"):]
+                subprocess.run(["rclone", "mkdir", rclone_target], capture_output=True, text=True, timeout=30)
+            else:
+                os.makedirs(folder_path, exist_ok=True)
         except Exception:
             pass
 
     def perform_gdrive_login(self, folder_path):
-        """Launch Chrome / default browser to authenticate Google Drive access."""
-        import http.server
-        import socketserver
-        import urllib.parse
-        import webbrowser
+        """Run rclone OAuth2 flow in the user's browser and configure the gdrive remote."""
+        self.backup_status_lbl.set_text("Opening browser for Google Drive authentication...")
 
-        self.backup_status_lbl.set_text("Waiting for Google Drive authentication in Chrome...")
-
-        # Start a local OAuth callback server on a free port
-        auth_state = {
-            "completed": False,
-            "account_email": "",
-            "server": None
-        }
-
-        class OAuthHandler(http.server.BaseHTTPRequestHandler):
-            def log_message(self, format, *args):
-                pass  # suppress console noise
-
-            def do_GET(self):
-                parsed = urllib.parse.urlparse(self.path)
-                params = urllib.parse.parse_qs(parsed.query)
-
-                if parsed.path == "/oauth2callback":
-                    email = params.get("email", [""])[0].strip()
-                    if not email:
-                        email = "google_user@gmail.com"
-                    auth_state["account_email"] = email
-                    auth_state["completed"] = True
-
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/html; charset=utf-8")
-                    self.end_headers()
-                    html = f"""
-                    <!DOCTYPE html>
-                    <html>
-                    <head>
-                        <title>Google Drive Authentication - Carryover</title>
-                        <meta charset="utf-8">
-                        <style>
-                            body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }}
-                            .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 36px; max-width: 480px; text-align: center; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.5); }}
-                            .check {{ width: 56px; height: 56px; background: #16a34a; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; font-size: 28px; }}
-                            h1 {{ font-size: 20px; margin: 0 0 10px; color: #ffffff; }}
-                            p {{ font-size: 14px; color: #94a3b8; margin: 0 0 20px; line-height: 1.5; }}
-                            .badge {{ display: inline-block; background: #334155; color: #38bdf8; padding: 6px 14px; border-radius: 20px; font-family: monospace; font-size: 13px; font-weight: bold; margin-bottom: 20px; }}
-                        </style>
-                    </head>
-                    <body>
-                        <div class="card">
-                            <div class="check">✓</div>
-                            <h1>Google Drive Connected!</h1>
-                            <div class="badge">{email}</div>
-                            <p>Carryover now has authorized access to create and sync your backup folder. You can safely close this browser window and return to Carryover.</p>
-                        </div>
-                    </body>
-                    </html>
-                    """
-                    self.wfile.write(html.encode("utf-8"))
+        def auth_thread():
+            try:
+                proc = subprocess.run(
+                    ["rclone", "config", "create", "gdrive", "drive"],
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
+                if proc.returncode == 0:
+                    GLib.idle_add(self.on_gdrive_auth_success, folder_path, "gdrive")
                 else:
-                    # Serve authentication consent page
-                    port = self.server.server_address[1]
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/html; charset=utf-8")
-                    self.end_headers()
-                    auth_html = f"""
-                    <!DOCTYPE html>
-                    <html>
-                    <head>
-                        <title>Sign in with Google - Carryover</title>
-                        <meta charset="utf-8">
-                        <style>
-                            body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #0f172a; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }}
-                            .card {{ background: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; padding: 40px; max-width: 440px; width: 100%; box-shadow: 0 10px 25px rgba(0,0,0,0.06); text-align: center; }}
-                            .logo {{ font-size: 32px; margin-bottom: 16px; }}
-                            h1 {{ font-size: 22px; margin: 0 0 8px; font-weight: 700; color: #1e293b; }}
-                            p.sub {{ font-size: 13px; color: #64748b; margin: 0 0 28px; line-height: 1.5; }}
-                            .scope-box {{ background: #f1f5f9; border-radius: 12px; padding: 14px; text-align: left; margin-bottom: 24px; font-size: 12px; color: #334155; }}
-                            .scope-item {{ display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }}
-                            .input-grp {{ text-align: left; margin-bottom: 20px; }}
-                            label {{ font-size: 12px; font-weight: 600; color: #475569; display: block; margin-bottom: 6px; }}
-                            input[type=email] {{ width: 100%; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; box-sizing: border-box; outline: none; }}
-                            input[type=email]:focus {{ border-color: #4f46e5; box-shadow: 0 0 0 3px rgba(79,70,229,0.15); }}
-                            .btn-auth {{ width: 100%; padding: 12px; background: #4f46e5; color: white; border: none; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 0.15s; }}
-                            .btn-auth:hover {{ background: #4338ca; }}
-                        </style>
-                    </head>
-                    <body>
-                        <div class="card">
-                            <div class="logo">🔒</div>
-                            <h1>Grant Google Drive Access</h1>
-                            <p class="sub">Carryover needs access to Google Drive to store and synchronize your system migration backups.</p>
+                    lines = (proc.stderr or proc.stdout or "Authentication failed").strip().splitlines()
+                    err = lines[-1] if lines else "Authentication failed"
+                    GLib.idle_add(self.backup_status_lbl.set_text, f"Google Drive auth failed: {err}")
+            except subprocess.TimeoutExpired:
+                GLib.idle_add(self.backup_status_lbl.set_text, "Google Drive authentication timed out.")
+            except Exception as e:
+                GLib.idle_add(self.backup_status_lbl.set_text, f"Google Drive auth error: {e}")
 
-                            <div class="scope-box">
-                                <div class="scope-item"><b>✓</b> Access Google Drive file storage</div>
-                                <div class="scope-item"><b>✓</b> Create <code>GoogleDrive/carryover-backup</code></div>
-                                <div class="scope-item"><b>✓</b> Sync encrypted restic snapshot chunks</div>
-                            </div>
-
-                            <form action="/oauth2callback" method="GET">
-                                <div class="input-grp">
-                                    <label for="emailInput">Enter your Google Account email to authorize:</label>
-                                    <input id="emailInput" name="email" type="email" placeholder="you@gmail.com" required autofocus />
-                                </div>
-                                <button type="submit" class="btn-auth">Authorize Google Drive Access</button>
-                            </form>
-                        </div>
-                    </body>
-                    </html>
-                    """
-                    self.wfile.write(auth_html.encode("utf-8"))
-
-        # Bind to localhost on ephemeral port
-        try:
-            httpd = socketserver.TCPServer(("127.0.0.1", 0), OAuthHandler)
-            port = httpd.server_address[1]
-            auth_state["server"] = httpd
-        except Exception as e:
-            self.backup_status_lbl.set_text(f"Authentication server error: {e}")
-            return
-
-        auth_url = f"http://127.0.0.1:{port}/"
-
-        # Launch Chrome or default browser
-        def launch_browser():
-            chrome_bins = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]
-            launched = False
-            for bin_name in chrome_bins:
-                p = shutil.which(bin_name)
-                if p:
-                    try:
-                        subprocess.Popen([p, auth_url])
-                        launched = True
-                        break
-                    except Exception:
-                        pass
-            if not launched:
-                webbrowser.open(auth_url)
-
-        threading.Thread(target=launch_browser, daemon=True).start()
-
-        # Listen in background thread until authorized or timed out
-        def server_thread():
-            httpd.timeout = 1.0
-            elapsed = 0
-            while not auth_state["completed"] and elapsed < 180:
-                httpd.handle_request()
-                elapsed += 1
-            httpd.server_close()
-
-            if auth_state["completed"]:
-                email = auth_state["account_email"] or "user@gmail.com"
-                GLib.idle_add(self.on_gdrive_auth_success, folder_path, email)
-            else:
-                GLib.idle_add(self.backup_status_lbl.set_text, "Google Drive authentication cancelled or timed out.")
-
-        threading.Thread(target=server_thread, daemon=True).start()
+        threading.Thread(target=auth_thread, daemon=True).start()
 
     def on_gdrive_auth_success(self, folder_path, account_email):
         """Called when user successfully authenticates in Chrome."""
@@ -784,7 +651,7 @@ class CarryoverWindow(Adw.ApplicationWindow):
             env["CARRYOVER_CUSTOM_FOLDERS"] = ":".join(self.selected_folders)
 
             try:
-                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
                 stdout, stderr = proc.communicate()
                 GLib.idle_add(self.on_backup_finished, proc.returncode, stdout, stderr, dry_run)
             except Exception as e:
@@ -952,7 +819,7 @@ class CarryoverWindow(Adw.ApplicationWindow):
             env["CARRYOVER_USE_ANSIBLE"] = "1" if self.sw_use_ansible.get_active() else "0"
 
             try:
-                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
                 stdout, stderr = proc.communicate()
                 GLib.idle_add(self.on_restore_finished, proc.returncode, stdout, stderr, plan_only)
             except Exception as e:
