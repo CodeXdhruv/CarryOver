@@ -83,4 +83,4 @@ jobs:
       - name: Build Debian Package
         run: |
           ./packaging/build-packages.sh
-          dpkg-deb -c dist/carryover_1.0.0_amd64.deb
+          dpkg-deb -c dist/carryover_*.deb

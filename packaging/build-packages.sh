@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist"
 PKG_DIR="${ROOT_DIR}/packaging"
-VERSION="1.3.0"
+VERSION="${VERSION:-$(git describe --tags --abbrev=0 | sed 's/^v//')}"
 
 mkdir -p "${DIST_DIR}"
 
