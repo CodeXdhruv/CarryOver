@@ -30,7 +30,7 @@ chmod 755 "${DEB_STAGING}/usr/bin/carryover" "${DEB_STAGING}/usr/bin/carryover-g
 cp "${PKG_DIR}/carryover.desktop" "${DEB_STAGING}/usr/share/applications/"
 cp "${PKG_DIR}/carryover.svg" "${DEB_STAGING}/usr/share/icons/hicolor/scalable/apps/"
 
-dpkg-deb --build --root-owner-group "${DEB_STAGING}" "${DIST_DIR}/carryover_${VERSION}_amd64.deb"
+dpkg-deb -Zxz --build --root-owner-group "${DEB_STAGING}" "${DIST_DIR}/carryover_${VERSION}_amd64.deb"
 echo "Created: ${DIST_DIR}/carryover_${VERSION}_amd64.deb"
 
 echo "==> Packaging AppImage root structure..."
