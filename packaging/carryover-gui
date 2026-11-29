@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Carryover - Native Linux OS Migration & Backup Application
-Built with Libadwaita & GTK4 for native Debian / Ubuntu desktop integration.
+CarryOver — Native Linux OS Migration & Backup Application
+Sidebar layout with Home Dashboard, inspired by the design mockup.
+Built with Libadwaita & GTK4.
 """
 
 import os
@@ -11,114 +12,484 @@ import math
 import shutil
 import subprocess
 import threading
+import platform
 from pathlib import Path
 
 import cairo
-import platform
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Gdk', '4.0')
 gi.require_version('Adw', '1')
-from gi.repository import Gtk, Gdk, Adw, GLib, Gio
+from gi.repository import Gtk, Gdk, Adw, GLib, Gio, GdkPixbuf
 
-
-PAGE_SVGS = {
-    "backup": """<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-      <defs>
-        <linearGradient id="g_bk" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#3584e4"/>
-          <stop offset="100%" stop-color="#7856ff"/>
-        </linearGradient>
-      </defs>
-      <rect width="64" height="64" rx="16" fill="url(#g_bk)"/>
-      <path d="M32 18v20M22 28l10-10 10 10" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-      <path d="M20 44h24" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round"/>
-    </svg>""",
-    "restore": """<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-      <defs>
-        <linearGradient id="g_res" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#2ec27e"/>
-          <stop offset="100%" stop-color="#1c71d8"/>
-        </linearGradient>
-      </defs>
-      <rect width="64" height="64" rx="16" fill="url(#g_res)"/>
-      <path d="M44 32a12 12 0 1 1-3.5-8.5L44 20" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-      <path d="M44 28V20h-8" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-    </svg>""",
-    "mapper": """<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-      <defs>
-        <linearGradient id="g_map" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#e66100"/>
-          <stop offset="100%" stop-color="#e01b24"/>
-        </linearGradient>
-      </defs>
-      <rect width="64" height="64" rx="16" fill="url(#g_map)"/>
-      <path d="M22 24h20M34 18l8 6-8 6M42 40H22M30 46l-8-6 8-6" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-    </svg>""",
-    "doctor": """<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-      <defs>
-        <linearGradient id="g_doc" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#62a0ea"/>
-          <stop offset="100%" stop-color="#57e389"/>
-        </linearGradient>
-      </defs>
-      <rect width="64" height="64" rx="16" fill="url(#g_doc)"/>
-      <path d="M32 18v28M18 32h28" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round"/>
-    </svg>""",
-    "settings": """<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-      <defs>
-        <linearGradient id="g_set" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#9141ac"/>
-          <stop offset="100%" stop-color="#c061cb"/>
-        </linearGradient>
-      </defs>
-      <rect width="64" height="64" rx="16" fill="url(#g_set)"/>
-      <circle cx="32" cy="32" r="7" stroke="#ffffff" stroke-width="3.5" fill="none"/>
-      <path d="M32 17v4M32 43v4M17 32h4M43 32h4M21.4 21.4l2.8 2.8M39.8 39.8l2.8 2.8M21.4 42.6l2.8-2.8M39.8 24.2l2.8-2.8" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round"/>
-    </svg>"""
+# ──────────────────────────────────────────────
+#  Colour palette (sage/forest green – matches wireframe)
+# ──────────────────────────────────────────────
+PALETTE = {
+    "sidebar_bg":      "#1E3328",   # deep forest
+    "sidebar_hover":   "#2A4A38",
+    "sidebar_active":  "#2D5A3D",
+    "accent":          "#4D9E6F",   # sage green
+    "accent_light":    "#7EC8A0",
+    "hero_bg":         "#2D5A3D",
+    "hero_card":       "#243E30",
+    "text_dim":        "rgba(255,255,255,0.55)",
+    "card_bg":         "rgba(45,90,61,0.18)",
+    "action_card_bg":  "#2A4A38",
 }
 
+APP_CSS = """
+/* ── Global ── */
+window { background-color: #F5F0EB; }
 
-def create_page_hero(svg_key, badge_text, title_text, desc_text, color_class="hero-accent-blue"):
-    """Render an aesthetic modern hero banner for preferences pages with SVG illustration."""
-    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
-    box.add_css_class("hero-banner")
-    box.add_css_class(color_class)
+/* ── Sidebar ── */
+.sidebar {
+    background-color: #1E3328;
+    border-right: 1px solid rgba(0,0,0,0.25);
+    min-width: 200px;
+    }
+.sidebar-logo-box { padding: 20px 16px 8px 16px; }
+.sidebar-app-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: #FFFFFF;
+    margin-top: 6px;
+}
+.sidebar-nav-btn {
+    border-radius: 10px;
+    margin: 1px 10px;
+    padding: 10px 14px;
+    font-size: 13.5px;
+    color: rgba(255,255,255,0.72);
+    background: transparent;
+    border: none;
+    transition: background 150ms ease, color 150ms ease;
+}
+.sidebar-nav-btn:hover {
+    background-color: rgba(255,255,255,0.08);
+    color: #FFFFFF;
+}
+.sidebar-nav-active {
+    background-color: #2D5A3D;
+    color: #FFFFFF;
+    font-weight: 600;
+}
+.sidebar-section-label {
+    color: rgba(255,255,255,0.35);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    margin: 10px 20px 2px 20px;
+}
+.sidebar-settings-btn {
+    border-radius: 10px;
+    margin: 2px 10px;
+    padding: 10px 14px;
+    font-size: 13px;
+    color: rgba(255,255,255,0.65);
+    background: transparent;
+    border: none;
+}
 
-    svg_data = PAGE_SVGS.get(svg_key, PAGE_SVGS["backup"])
+/* ── Main content area ── */
+.content-area { background-color: #F5F0EB; }
+
+/* ── Home Page ── */
+.home-welcome-label {
+    font-size: 13px;
+    color: rgba(50,50,50,0.65);
+    font-weight: 400;
+}
+.home-title {
+    font-size: 36px;
+    font-weight: 800;
+    color: #1A2E22;
+    letter-spacing: -1px;
+    margin-top: 0;
+}
+.home-subtitle {
+    font-size: 14px;
+    color: rgba(50,50,50,0.60);
+    line-height: 1.4;
+    }
+.feature-pill {
+    padding: 5px 12px;
+    border-radius: 9999px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #2D5A3D;
+    background: rgba(45,90,61,0.12);
+    border: 1px solid rgba(45,90,61,0.20);
+}
+
+/* ── Smart Analyze Card ── */
+.analyze-card {
+    background: linear-gradient(135deg, #2D5A3D 0%, #1E3328 100%);
+    border-radius: 20px;
+    padding: 28px 32px;
+    margin: 4px 0;
+}
+.analyze-card-title {
+    font-size: 22px;
+    font-weight: 800;
+    color: #FFFFFF;
+    letter-spacing: -0.3px;
+}
+.analyze-card-sub {
+    font-size: 13px;
+    color: rgba(255,255,255,0.65);
+    line-height: 1.4;
+    margin-top: 2px;
+    }
+.analyze-btn {
+    background: rgba(255,255,255,0.14);
+    border: 1.5px solid rgba(255,255,255,0.22);
+    color: #FFFFFF;
+    border-radius: 9999px;
+    padding: 10px 22px;
+    font-size: 13.5px;
+    font-weight: 600;
+    margin-top: 20px;
+    transition: background 150ms ease;
+}
+.analyze-btn:hover {
+    background: rgba(255,255,255,0.22);
+}
+
+/* ── Quick Action Cards ── */
+.section-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: #1A2E22;
+    margin-top: 4px;
+}
+.quick-action-card {
+    background: #FFFFFF;
+    border-radius: 16px;
+    border: 1px solid rgba(0,0,0,0.07);
+    padding: 20px 18px;
+    transition: background 120ms ease;
+}
+.quick-action-card:hover { background: #F0EBE5; }
+.quick-action-card-active {
+    background: #2D5A3D;
+    border-color: transparent;
+}
+.quick-action-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #1A2E22;
+    margin-top: 10px;
+}
+.quick-action-title-active { color: #FFFFFF; }
+.quick-action-sub {
+    font-size: 11.5px;
+    color: rgba(50,50,50,0.55);
+    margin-top: 2px;
+}
+.quick-action-sub-active { color: rgba(255,255,255,0.65); }
+
+/* ── Side Panel (readiness + snapshots) ── */
+.side-panel-card {
+    background: #FFFFFF;
+    border-radius: 16px;
+    border: 1px solid rgba(0,0,0,0.07);
+    padding: 16px 18px;
+}
+.side-panel-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #1A2E22;
+}
+.readiness-item-label {
+    font-size: 12.5px;
+    color: rgba(50,50,50,0.75);
+    margin-left: 6px;
+}
+.snapshot-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: #1A2E22;
+}
+.snapshot-meta {
+    font-size: 11px;
+    color: rgba(50,50,50,0.5);
+    margin-top: 1px;
+}
+.estimated-size-card {
+    background: #FFFFFF;
+    border-radius: 14px;
+    border: 1px solid rgba(0,0,0,0.07);
+    padding: 14px 18px;
+}
+.size-estimate-label {
+    font-size: 22px;
+    font-weight: 800;
+    color: #2D5A3D;
+}
+
+/* ── Inner page cards (Backup / Restore / etc) ── */
+.page-header-box {
+    padding: 24px 28px 16px 28px;
+    background: transparent;
+}
+.page-title {
+    font-size: 26px;
+    font-weight: 800;
+    color: #1A2E22;
+    letter-spacing: -0.5px;
+}
+.page-sub {
+    font-size: 13px;
+    color: rgba(50,50,50,0.60);
+    margin-top: 2px;
+}
+.content-card {
+    background: #FFFFFF;
+    border-radius: 16px;
+    border: 1px solid rgba(0,0,0,0.08);
+    margin: 0 24px 16px 24px;
+    padding: 20px 22px;
+}
+.action-btn-green {
+    background: linear-gradient(135deg, #2D5A3D, #3A7A52);
+    color: #FFFFFF;
+    border-radius: 9999px;
+    border: none;
+    padding: 12px 28px;
+    font-size: 14px;
+    font-weight: 700;
+    transition: opacity 120ms ease;
+}
+.action-btn-green:hover { opacity: 0.88; }
+
+/* ── Onboarding ── */
+.onboarding-window { background: #0F1E16; }
+.ob-screen-bg-1 { background: linear-gradient(160deg, #1A3328 0%, #0F1E16 100%); }
+.ob-screen-bg-2 { background: linear-gradient(160deg, #1A2840 0%, #0F1520 100%); }
+.ob-screen-bg-3 { background: linear-gradient(160deg, #2A1A35 0%, #150F20 100%); }
+.ob-step-pill {
+    padding: 4px 12px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    color: rgba(255,255,255,0.55);
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+}
+.ob-title {
+    font-size: 28px;
+    font-weight: 800;
+    color: #FFFFFF;
+    letter-spacing: -0.5px;
+    line-height: 1.15;
+}
+.ob-desc {
+    font-size: 14px;
+    color: rgba(255,255,255,0.60);
+    line-height: 1.55;
+}
+.ob-feature-card {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 14px;
+    padding: 14px 16px;
+}
+.ob-feature-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #FFFFFF;
+}
+.ob-feature-sub {
+    font-size: 12px;
+    color: rgba(255,255,255,0.55);
+    margin-top: 2px;
+    line-height: 1.4;
+}
+.ob-next-btn {
+    background: #FFFFFF;
+    color: #1A3328;
+    border-radius: 9999px;
+    border: none;
+    padding: 13px 32px;
+    font-size: 14.5px;
+    font-weight: 700;
+    transition: opacity 120ms ease;
+}
+.ob-next-btn:hover { opacity: 0.88; }
+.ob-skip-btn {
+    color: rgba(255,255,255,0.45);
+    background: transparent;
+    border: none;
+    font-size: 13px;
+}
+.ob-skip-btn:hover { color: rgba(255,255,255,0.75); }
+.ob-dot {
+    min-width: 7px;
+    min-height: 7px;
+    border-radius: 9999px;
+    background: rgba(255,255,255,0.22);
+}
+.ob-dot-active {
+    min-width: 22px;
+    min-height: 7px;
+    border-radius: 9999px;
+    background: #FFFFFF;
+}
+
+/* ── Misc ── */
+.hero-banner-title { font-size: 19px; font-weight: 800; letter-spacing: -0.2px; }
+.hero-banner-sub { font-size: 13px; color: rgba(50,50,50,0.65); line-height: 1.4; }
+.pill-badge {
+    padding: 3px 9px;
+    border-radius: 9999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    background: rgba(45,90,61,0.15);
+    color: #2D5A3D;
+}
+separator { background: rgba(0,0,0,0.08); min-height: 1px; }
+"""
+
+# ── Inline SVG assets ──────────────────────────────────────
+ICON_LOGO_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <rect width="48" height="48" rx="12" fill="#2D5A3D"/>
+  <ellipse cx="24" cy="34" rx="11" ry="3.5" fill="rgba(126,200,160,0.20)" stroke="rgba(126,200,160,0.45)" stroke-width="1.2"/>
+  <ellipse cx="24" cy="29" rx="11" ry="3.5" fill="rgba(126,200,160,0.28)" stroke="rgba(126,200,160,0.55)" stroke-width="1.2"/>
+  <ellipse cx="24" cy="24" rx="11" ry="3.5" fill="rgba(126,200,160,0.38)" stroke="rgba(126,200,160,0.70)" stroke-width="1.2"/>
+  <path d="M24 21 L24 10" stroke="#A8D8BE" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M18 15 L24 9 L30 15" stroke="#A8D8BE" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>"""
+
+HERO_TUX_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200">
+  <!-- Mountains background -->
+  <ellipse cx="260" cy="130" rx="90" ry="45" fill="#3A6B4E" opacity="0.35"/>
+  <path d="M170 170 L215 95 L260 170Z" fill="#3A6B4E" opacity="0.5"/>
+  <path d="M210 170 L265 85 L320 170Z" fill="#2D5A3D" opacity="0.6"/>
+  <path d="M240 170 L285 100 L330 170Z" fill="#2D5A3D" opacity="0.45"/>
+  <!-- Sun -->
+  <circle cx="275" cy="65" r="28" fill="#F5EDD6" opacity="0.75"/>
+  <!-- Distant hills -->
+  <ellipse cx="175" cy="165" rx="75" ry="22" fill="#4A7A5A" opacity="0.30"/>
+  <!-- Rock -->
+  <ellipse cx="250" cy="168" rx="28" ry="10" fill="#2D5A3D" opacity="0.85"/>
+  <!-- Tux body -->
+  <ellipse cx="250" cy="148" rx="16" ry="20" fill="#1A1A1A"/>
+  <ellipse cx="250" cy="150" rx="10" ry="13" fill="#F0F0F0"/>
+  <!-- Tux head -->
+  <ellipse cx="250" cy="124" rx="12" ry="11" fill="#1A1A1A"/>
+  <ellipse cx="250" cy="125" rx="6" ry="6" fill="#F0F0F0"/>
+  <!-- Eyes -->
+  <circle cx="247" cy="121" r="2" fill="#1A1A1A"/>
+  <circle cx="253" cy="121" r="2" fill="#1A1A1A"/>
+  <circle cx="247.6" cy="120.4" r="0.7" fill="white"/>
+  <circle cx="253.6" cy="120.4" r="0.7" fill="white"/>
+  <!-- Beak -->
+  <path d="M247 126 Q250 129 253 126" fill="#FFB833" stroke="none"/>
+  <!-- Feet -->
+  <path d="M244 165 L240 170 M256 165 L260 170" stroke="#FFB833" stroke-width="3" stroke-linecap="round"/>
+  <!-- Wings -->
+  <path d="M235 145 Q230 148 234 155" stroke="#1A1A1A" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <path d="M265 145 Q270 148 266 155" stroke="#1A1A1A" stroke-width="4" stroke-linecap="round" fill="none"/>
+</svg>"""
+
+QUICK_ICONS = {
+    "backup":  """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><rect width="36" height="36" rx="9" fill="#2D5A3D"/><path d="M18 10v13M12 17l6-7 6 7M11 26h14" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>""",
+    "restore": """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><rect width="36" height="36" rx="9" fill="#E8F4ED"/><path d="M25 18a7 7 0 1 1-2-4.9L25 11" stroke="#2D5A3D" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M25 15V11h-4" stroke="#2D5A3D" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>""",
+    "mapper":  """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><rect width="36" height="36" rx="9" fill="#E8F4ED"/><path d="M11 14h14M20 10l5 4-5 4M25 22H11M16 26l-5-4 5-4" stroke="#2D5A3D" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>""",
+    "ansible": """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><rect width="36" height="36" rx="9" fill="#E8F4ED"/><path d="M11 13h14M11 18h9M11 23h11" stroke="#2D5A3D" stroke-width="2.5" stroke-linecap="round"/><path d="M22 20l5-5-5-5" stroke="#2D5A3D" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>""",
+}
+
+OB_SVGS = [
+    # Screen 1 — Migration
+    """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 160" width="200" height="160">
+  <rect x="20" y="80" width="60" height="52" rx="8" fill="rgba(126,200,160,0.15)" stroke="rgba(126,200,160,0.5)" stroke-width="1.5"/>
+  <rect x="28" y="56" width="44" height="8" rx="4" fill="rgba(126,200,160,0.3)" stroke="rgba(126,200,160,0.5)" stroke-width="1.2"/>
+  <line x1="50" y1="78" x2="50" y2="64" stroke="rgba(126,200,160,0.5)" stroke-width="1.5"/>
+  <rect x="120" y="80" width="60" height="52" rx="8" fill="rgba(126,200,160,0.15)" stroke="rgba(126,200,160,0.5)" stroke-width="1.5"/>
+  <rect x="128" y="56" width="44" height="8" rx="4" fill="rgba(126,200,160,0.3)" stroke="rgba(126,200,160,0.5)" stroke-width="1.2"/>
+  <line x1="150" y1="78" x2="150" y2="64" stroke="rgba(126,200,160,0.5)" stroke-width="1.5"/>
+  <!-- Arrow -->
+  <path d="M88 106 L112 106" stroke="#7EC8A0" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M106 100 L114 106 L106 112" stroke="#7EC8A0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <!-- Data packets -->
+  <circle cx="96" cy="92" r="4" fill="rgba(126,200,160,0.5)"/>
+  <circle cx="100" cy="84" r="3" fill="rgba(126,200,160,0.35)"/>
+  <circle cx="104" cy="76" r="2.5" fill="rgba(126,200,160,0.25)"/>
+  <!-- Lock icon -->
+  <rect x="92" y="112" width="16" height="12" rx="3" fill="rgba(126,200,160,0.4)" stroke="#7EC8A0" stroke-width="1.2"/>
+  <path d="M95 112 V108 a5 5 0 0 1 10 0 V112" fill="none" stroke="#7EC8A0" stroke-width="1.5"/>
+</svg>""",
+    # Screen 2 — Smart Selection
+    """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 160" width="200" height="160">
+  <!-- Radar / scan circle -->
+  <circle cx="100" cy="80" r="55" fill="none" stroke="rgba(100,180,220,0.15)" stroke-width="1"/>
+  <circle cx="100" cy="80" r="38" fill="none" stroke="rgba(100,180,220,0.22)" stroke-width="1"/>
+  <circle cx="100" cy="80" r="22" fill="none" stroke="rgba(100,180,220,0.30)" stroke-width="1"/>
+  <!-- Scan sweep -->
+  <path d="M100 80 L155 80 A55 55 0 0 0 100 25Z" fill="rgba(100,180,220,0.08)"/>
+  <!-- Dots found -->
+  <circle cx="130" cy="58" r="5" fill="#64B4DC" opacity="0.9"/>
+  <circle cx="118" cy="90" r="4" fill="#64B4DC" opacity="0.7"/>
+  <circle cx="75" cy="70" r="4.5" fill="#64B4DC" opacity="0.6"/>
+  <circle cx="88" cy="108" r="3.5" fill="#64B4DC" opacity="0.5"/>
+  <!-- File icons -->
+  <rect x="60" y="40" width="22" height="28" rx="4" fill="rgba(100,180,220,0.18)" stroke="rgba(100,180,220,0.4)" stroke-width="1.2"/>
+  <line x1="65" y1="50" x2="77" y2="50" stroke="rgba(100,180,220,0.6)" stroke-width="1.2"/>
+  <line x1="65" y1="55" x2="77" y2="55" stroke="rgba(100,180,220,0.6)" stroke-width="1.2"/>
+  <line x1="65" y1="60" x2="72" y2="60" stroke="rgba(100,180,220,0.6)" stroke-width="1.2"/>
+  <!-- Terminal icon -->
+  <rect x="118" y="105" width="26" height="20" rx="4" fill="rgba(100,180,220,0.18)" stroke="rgba(100,180,220,0.4)" stroke-width="1.2"/>
+  <path d="M122 113 L126 116 L122 119" stroke="rgba(100,180,220,0.8)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <line x1="128" y1="119" x2="134" y2="119" stroke="rgba(100,180,220,0.8)" stroke-width="1.2" stroke-linecap="round"/>
+</svg>""",
+    # Screen 3 — Restore / Ansible
+    """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 160" width="200" height="160">
+  <!-- Play / restore symbol -->
+  <circle cx="100" cy="80" r="42" fill="rgba(160,100,200,0.10)" stroke="rgba(160,100,200,0.30)" stroke-width="1.5"/>
+  <circle cx="100" cy="80" r="30" fill="rgba(160,100,200,0.14)" stroke="rgba(160,100,200,0.40)" stroke-width="1.5"/>
+  <!-- Refresh arrow -->
+  <path d="M76 65 A28 28 0 1 1 73 92" stroke="#A064C8" stroke-width="2.8" stroke-linecap="round" fill="none"/>
+  <path d="M73 85 L73 93 L81 93" stroke="#A064C8" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <!-- Distro logos (abstract) -->
+  <circle cx="145" cy="48" r="12" fill="rgba(160,100,200,0.18)" stroke="rgba(160,100,200,0.40)" stroke-width="1.2"/>
+  <text x="145" y="52" text-anchor="middle" fill="rgba(160,100,200,0.9)" font-size="10" font-weight="700">A</text>
+  <circle cx="55" cy="52" r="12" fill="rgba(160,100,200,0.18)" stroke="rgba(160,100,200,0.40)" stroke-width="1.2"/>
+  <text x="55" y="56" text-anchor="middle" fill="rgba(160,100,200,0.9)" font-size="9" font-weight="700">Ub</text>
+  <circle cx="148" cy="115" r="12" fill="rgba(160,100,200,0.18)" stroke="rgba(160,100,200,0.40)" stroke-width="1.2"/>
+  <text x="148" y="119" text-anchor="middle" fill="rgba(160,100,200,0.9)" font-size="9" font-weight="700">Ar</text>
+  <!-- Connection lines -->
+  <line x1="130" y1="56" x2="115" y2="68" stroke="rgba(160,100,200,0.3)" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="67" y1="58" x2="80" y2="68" stroke="rgba(160,100,200,0.3)" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="134" y1="108" x2="118" y2="96" stroke="rgba(160,100,200,0.3)" stroke-width="1" stroke-dasharray="3,3"/>
+</svg>""",
+]
+
+
+def get_svg_texture(svg_str):
+    """Convert SVG string to Gdk.Texture for rendering."""
     try:
-        b = GLib.Bytes.new(svg_data.encode("utf-8"))
-        tex = Gdk.Texture.new_from_bytes(b)
-        img = Gtk.Image.new_from_paintable(tex)
-        img.set_pixel_size(54)
-        box.append(img)
+        b = GLib.Bytes.new(svg_str.encode("utf-8"))
+        return Gdk.Texture.new_from_bytes(b)
     except Exception:
-        pass
+        return None
 
-    text_vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True, valign=Gtk.Align.CENTER)
 
-    badge_box = Gtk.Box()
-    badge_lbl = Gtk.Label(label=badge_text)
-    badge_lbl.add_css_class("pill-badge")
-    badge_box.append(badge_lbl)
-    text_vbox.append(badge_box)
-
-    lbl_t = Gtk.Label(label=title_text, xalign=0)
-    lbl_t.add_css_class("hero-banner-title")
-    text_vbox.append(lbl_t)
-
-    lbl_d = Gtk.Label(label=desc_text, xalign=0, wrap=True)
-    lbl_d.add_css_class("hero-banner-sub")
-    text_vbox.append(lbl_d)
-
-    box.append(text_vbox)
-    return box
+def make_svg_image(svg_str, size=None):
+    """Return a Gtk.Image from an inline SVG string."""
+    tex = get_svg_texture(svg_str)
+    if tex:
+        img = Gtk.Image.new_from_paintable(tex)
+        if size:
+            img.set_pixel_size(size)
+        return img
+    return Gtk.Image(icon_name="image-missing-symbolic")
 
 
 def get_fast_system_info():
-    """Detect OS and user info instantly without running a full filesystem scan."""
-    distro = "Linux"
-    version = ""
+    distro, version = "Linux", ""
     if os.path.exists("/etc/os-release"):
         try:
             with open("/etc/os-release") as f:
@@ -130,47 +501,25 @@ def get_fast_system_info():
         except Exception:
             pass
     pm = "apt" if shutil.which("apt-get") else ("dnf" if shutil.which("dnf") else ("pacman" if shutil.which("pacman") else "pm"))
-    arch = platform.machine()
     user = os.environ.get("USER", "user")
     ver_str = f" {version}" if version else ""
-    return f"{distro}{ver_str} ({arch}) · User: {user} · PM: {pm}"
+    return distro + ver_str, user, pm
 
 
 def format_friendly_error(raw_output: str, is_restore: bool = False) -> str:
-    """Format low-level CLI/restic errors into actionable, user-friendly guidance."""
     raw_lower = raw_output.lower()
-
     if "wrong password or no key found" in raw_lower:
         if is_restore:
-            return (
-                "Authentication Failed: Incorrect passphrase for this backup repository.\n"
-                "Please verify your decryption passphrase and try again."
-            )
-        return (
-            "Authentication Failed: Incorrect encryption passphrase for this repository.\n"
-            "• The selected target folder already contains an existing encrypted backup.\n"
-            "• Please enter the original passphrase used to create this backup, or specify a new folder name to start a fresh backup repository."
-        )
-
+            return "Authentication Failed: Incorrect passphrase for this backup repository.\nPlease verify your decryption passphrase and try again."
+        return ("Authentication Failed: Incorrect encryption passphrase.\n"
+                "• The target folder already has an existing encrypted backup.\n"
+                "• Enter the original passphrase used to create it, or choose a new folder.")
     if "unable to open repo" in raw_lower or "is not a restic repository" in raw_lower:
-        return (
-            "Repository Not Found: No existing backup repository was found at this location.\n"
-            "Please check the destination path or remote URI."
-        )
-
+        return "Repository Not Found: No backup repository found at this location.\nCheck the destination path or remote URI."
     if "repository is already locked" in raw_lower:
-        return (
-            "Repository Locked: Another backup or restore operation is in progress or was interrupted.\n"
-            "Wait a moment or unlock the repository before retrying."
-        )
-
+        return "Repository Locked: Another operation is in progress or was interrupted.\nWait a moment or unlock the repository before retrying."
     if "network is unreachable" in raw_lower or "connection refused" in raw_lower or "no such host" in raw_lower:
-        return (
-            "Connection Error: Could not reach the cloud destination.\n"
-            "Please check your internet connection or cloud remote credentials."
-        )
-
-    # Filter out verbose rclone notices and command usage dumps if present
+        return "Connection Error: Could not reach the cloud destination.\nCheck your internet connection or cloud remote credentials."
     cleaned_lines = []
     for line in raw_output.splitlines():
         line_s = line.strip()
@@ -181,13 +530,11 @@ def format_friendly_error(raw_output: str, is_restore: bool = False) -> str:
         if line_s.startswith("Usage:") or line_s.startswith("Flags:") or line_s.startswith("Global Flags:"):
             break
         cleaned_lines.append(line_s)
-
     cleaned = "\n".join(cleaned_lines).strip()
     return cleaned or "An unexpected error occurred during execution."
 
 
 def find_carryover_bin():
-    """Locate the carryover CLI executable."""
     candidates = [
         shutil.which('carryover'),
         '/usr/bin/carryover',
@@ -200,170 +547,509 @@ def find_carryover_bin():
     return 'carryover'
 
 
+# ════════════════════════════════════════════════════════════
+#  MAIN WINDOW — Sidebar layout
+# ════════════════════════════════════════════════════════════
 class CarryoverWindow(Adw.ApplicationWindow):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.set_title("Carryover")
-        self.set_default_size(880, 700)
+        self.set_title("CarryOver")
+        self.set_default_size(1100, 760)
         self.carryover_bin = find_carryover_bin()
+        self._load_css()
 
-        # Load Custom Aesthetic Styling
-        self.load_custom_css()
-
-        # Main Box
-        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.set_content(main_box)
-
-        # Header Bar
-        header = Adw.HeaderBar()
-        self.view_stack = Adw.ViewStack()
-
-        # Responsive Adaptive Switcher in Header (Hides into bottom bar on mobile / narrow viewports)
-        self.switcher_title = Adw.ViewSwitcherTitle(
-            stack=self.view_stack,
-            title="Carryover"
-        )
-        header.set_title_widget(self.switcher_title)
-
-        # Responsive Bottom ViewSwitcherBar for narrow widths
-        self.switcher_bar = Adw.ViewSwitcherBar(stack=self.view_stack)
-
-        # Viewport Breakpoint for Mobile / Narrow Window Adaptivity
-        bp = Adw.Breakpoint.new(Adw.breakpoint_condition_parse("max-width: 720px"))
-        bp.add_setter(self.switcher_title, "view-switcher-enabled", False)
-        bp.add_setter(self.switcher_bar, "reveal", True)
-        self.add_breakpoint(bp)
-
-        # Quick Onboarding / Tour Button
-        tour_btn = Gtk.Button(icon_name="help-about-symbolic", valign=Gtk.Align.CENTER)
-        tour_btn.set_tooltip_text("Quick Guide & Feature Overview")
-        tour_btn.add_css_class("flat")
-        tour_btn.connect("clicked", lambda _: self.show_onboarding(force=True))
-        header.pack_end(tour_btn)
-
-        main_box.append(header)
-
-        # Pages in ViewStack
-        self.setup_backup_page()
-        self.setup_restore_page()
-        self.setup_mapper_page()
-        self.setup_doctor_page()
-        self.setup_settings_page()
-
-        main_box.append(self.view_stack)
-        main_box.append(self.switcher_bar)
-
-        # Auto-display onboarding on first run
-        GLib.idle_add(self.check_first_run_onboarding)
-
-    def load_custom_css(self):
-        """Load modern CSS rules with aesthetic gradients, glass cards, and badges."""
-        css_data = b"""
-        .hero-banner {
-            border-radius: 16px;
-            padding: 18px 22px;
-            margin-top: 6px;
-            margin-bottom: 12px;
-            border: 1px solid alpha(@window_fg_color, 0.08);
-            transition: all 200ms ease;
-        }
-        .hero-accent-blue {
-            background: linear-gradient(135deg, rgba(53, 132, 228, 0.22) 0%, rgba(120, 86, 255, 0.16) 100%);
-        }
-        .hero-accent-green {
-            background: linear-gradient(135deg, rgba(46, 194, 126, 0.22) 0%, rgba(28, 113, 216, 0.16) 100%);
-        }
-        .hero-accent-orange {
-            background: linear-gradient(135deg, rgba(230, 97, 0, 0.22) 0%, rgba(224, 27, 36, 0.16) 100%);
-        }
-        .hero-accent-cyan {
-            background: linear-gradient(135deg, rgba(98, 160, 234, 0.22) 0%, rgba(87, 227, 137, 0.16) 100%);
-        }
-        .hero-accent-purple {
-            background: linear-gradient(135deg, rgba(145, 65, 172, 0.22) 0%, rgba(192, 97, 203, 0.16) 100%);
-        }
-        .hero-banner-title {
-            font-size: 19px;
-            font-weight: 800;
-            letter-spacing: -0.2px;
-        }
-        .hero-banner-sub {
-            font-size: 13.5px;
-            color: alpha(@window_fg_color, 0.72);
-            line-height: 1.4;
-        }
-        .pill-badge {
-            padding: 3px 9px;
-            border-radius: 9999px;
-            font-size: 10.5px;
-            font-weight: 700;
-            letter-spacing: 0.5px;
-            background: alpha(@accent_color, 0.2);
-            color: @accent_color;
-        }
-        .glass-card {
-            background: alpha(@card_bg_color, 0.7);
-            border-radius: 14px;
-            padding: 14px;
-            border: 1px solid alpha(@window_fg_color, 0.07);
-        }
-        """
-        provider = Gtk.CssProvider()
-        provider.load_from_data(css_data)
-        Gtk.StyleContext.add_provider_for_display(self.get_display(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-
-    # ---------------------------------------------------------
-    # TAB 1: BACKUP
-    # ---------------------------------------------------------
-    def setup_backup_page(self):
-        page = Adw.PreferencesPage()
-        self.view_stack.add_titled_with_icon(page, "backup", "Backup", "drive-harddisk-symbolic")
-
-        # Visual Hero Banner
-        hero_group = Adw.PreferencesGroup()
-        hero_banner = create_page_hero(
-            "backup",
-            "ENCRYPTED BACKUP PIPELINE",
-            "Workstation Snapshot & Cloud Backup",
-            "Create fast, deduplicated restic snapshots to USB or Google Drive with zero configuration overhead.",
-            "hero-accent-blue"
-        )
-        hero_group.add(hero_banner)
-        page.add(hero_group)
-
-        # System Info Group
-        info_group = Adw.PreferencesGroup(title="System Environment")
-        self.host_row = Adw.ActionRow(title="Operating System", subtitle="Auditing host...")
-        info_group.add(self.host_row)
-        page.add(info_group)
-
-        # Smart Search & Directory Analyzer Group
-        self.smart_search_group = Adw.PreferencesGroup(
-            title="Smart Search &amp; Analyzer",
-            description="Analyze your home directory to get smart backup recommendations."
-        )
-        smart_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16, margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
-
-        self.smart_anim_phase = 0.0
+        # State
+        self.selected_folders = []
+        self.folder_rows = []
+        self.smart_results_rows = []
         self.smart_scanning = False
         self.smart_scan_done = False
+        self.smart_anim_phase = 0.0
         self.smart_anim_timer = None
+        self.doctor_rows = []
+        self.discovered_targets = []
+        self.discovered_restore_sources = []
+
+        # Root: horizontal split
+        self._root_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.set_content(self._root_box)
+
+        # Build sidebar
+        self._sidebar = self._build_sidebar()
+        self._root_box.append(self._sidebar)
+
+        # Content stack
+        self._stack = Gtk.Stack()
+        self._stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self._stack.set_transition_duration(180)
+        self._stack.set_hexpand(True)
+        self._stack.set_vexpand(True)
+        self._root_box.append(self._stack)
+
+        # Build pages
+        self._build_home_page()
+        self._build_backup_page()
+        self._build_restore_page()
+        self._build_mapper_page()
+        self._build_doctor_page()
+        self._build_settings_page()
+
+        # Activate home
+        self._navigate("home")
+        GLib.idle_add(self._init_background_data)
+        GLib.idle_add(self.check_first_run_onboarding)
+
+    # ── CSS ──────────────────────────────────────────────────
+    def _load_css(self):
+        provider = Gtk.CssProvider()
+        provider.load_from_data(APP_CSS.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            self.get_display(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+    # ── SIDEBAR ──────────────────────────────────────────────
+    def _build_sidebar(self):
+        sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        sidebar.add_css_class("sidebar")
+        sidebar.set_vexpand(True)
+
+        # Logo + app name
+        logo_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        logo_box.add_css_class("sidebar-logo-box")
+        logo_img = make_svg_image(ICON_LOGO_SVG, 42)
+        logo_img.set_halign(Gtk.Align.START)
+        logo_box.append(logo_img)
+        app_name = Gtk.Label(label="CarryOver", xalign=0)
+        app_name.add_css_class("sidebar-app-name")
+        logo_box.append(app_name)
+        sidebar.append(logo_box)
+
+        sep1 = Gtk.Separator()
+        sep1.set_margin_top(8)
+        sep1.set_margin_bottom(6)
+        sidebar.append(sep1)
+
+        # Nav items
+        self._nav_btns = {}
+        nav_items = [
+            ("home",    "go-home-symbolic",                    "Home"),
+            ("backup",  "drive-harddisk-symbolic",             "Backup"),
+            ("restore", "view-refresh-symbolic",               "Restore"),
+            ("mapper",  "emblem-synchronizing-symbolic",       "Package Mapper"),
+            ("doctor",  "preferences-system-details-symbolic", "Doctor"),
+        ]
+        for key, icon, label in nav_items:
+            btn = self._make_nav_btn(key, icon, label)
+            sidebar.append(btn)
+            self._nav_btns[key] = btn
+
+        # Spacer
+        spacer = Gtk.Box()
+        spacer.set_vexpand(True)
+        sidebar.append(spacer)
+
+        sep2 = Gtk.Separator()
+        sep2.set_margin_bottom(6)
+        sidebar.append(sep2)
+
+        # Settings at bottom
+        settings_btn = self._make_nav_btn("settings", "emblem-system-symbolic", "Settings")
+        sidebar.append(settings_btn)
+        self._nav_btns["settings"] = settings_btn
+
+        return sidebar
+
+    def _make_nav_btn(self, key, icon, label):
+        btn = Gtk.Button()
+        btn.add_css_class("sidebar-nav-btn")
+        btn.set_has_frame(False)
+        inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        img = Gtk.Image(icon_name=icon, pixel_size=16)
+        img.set_opacity(0.8)
+        lbl = Gtk.Label(label=label, xalign=0, hexpand=True)
+        inner.append(img)
+        inner.append(lbl)
+        btn.set_child(inner)
+        btn.connect("clicked", lambda _, k=key: self._navigate(k))
+        return btn
+
+    def _navigate(self, page_key):
+        # Update button active states
+        for k, b in self._nav_btns.items():
+            b.remove_css_class("sidebar-nav-active")
+        if page_key in self._nav_btns:
+            self._nav_btns[page_key].add_css_class("sidebar-nav-active")
+        self._stack.set_visible_child_name(page_key)
+
+    # ── BACKGROUND INIT ──────────────────────────────────────
+    def _init_background_data(self):
+        self._update_home_sysinfo()
+        self.scan_usb_devices()
+        self.scan_restore_sources()
+        self._run_doctor_bg()
+        return False
+
+    def _update_home_sysinfo(self):
+        distro, user, pm = get_fast_system_info()
+        if hasattr(self, '_home_welcome_lbl'):
+            self._home_welcome_lbl.set_text(f"Welcome back, {user.capitalize()} 👋")
+        if hasattr(self, '_home_sys_label'):
+            self._home_sys_label.set_text(f"{distro} · {pm}")
+
+    # ════════════════════════════════════════════════════════
+    #  PAGE: HOME DASHBOARD
+    # ════════════════════════════════════════════════════════
+    def _build_home_page(self):
+        # Outer scroll
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self._stack.add_named(scroll, "home")
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        outer.set_vexpand(True)
+        outer.set_hexpand(True)
+        scroll.set_child(outer)
+
+        # LEFT main content
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        left.set_hexpand(True)
+        left.set_vexpand(True)
+        outer.append(left)
+
+        # Header area
+        header_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        header_box.set_margin_top(28)
+        header_box.set_margin_start(32)
+        header_box.set_margin_end(24)
+        header_box.set_margin_bottom(0)
+
+        # Text
+        text_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        text_col.set_hexpand(True)
+        text_col.set_valign(Gtk.Align.CENTER)
+
+        self._home_welcome_lbl = Gtk.Label(label="Welcome back 👋", xalign=0)
+        self._home_welcome_lbl.add_css_class("home-welcome-label")
+        text_col.append(self._home_welcome_lbl)
+
+        title_lbl = Gtk.Label(label="CarryOver", xalign=0)
+        title_lbl.add_css_class("home-title")
+        text_col.append(title_lbl)
+
+        sub_lbl = Gtk.Label(
+            label="Migrate, backup, and reproduce your entire\nLinux workstation — across distributions.",
+            xalign=0, wrap=True
+        )
+        sub_lbl.add_css_class("home-subtitle")
+        text_col.append(sub_lbl)
+
+        # Feature pills
+        pills_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, margin_top=10)
+        for pill_text in ["🔒 Encrypted", "🔄 Cross-Distro", "☁ Cloud Sync", "</> Ansible"]:
+            p = Gtk.Label(label=pill_text)
+            p.add_css_class("feature-pill")
+            pills_box.append(p)
+        text_col.append(pills_box)
+
+        header_box.append(text_col)
+
+        # Tux hero image
+        tux_img = make_svg_image(HERO_TUX_SVG)
+        tux_img.set_valign(Gtk.Align.END)
+        tux_img.set_halign(Gtk.Align.END)
+        tux_img.set_hexpand(True)
+        header_box.append(tux_img)
+
+        left.append(header_box)
+
+        # Smart Analyze Card
+        analyze_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=20)
+        analyze_card.add_css_class("analyze-card")
+        analyze_card.set_margin_top(22)
+        analyze_card.set_margin_start(32)
+        analyze_card.set_margin_end(24)
+
+        analyze_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, hexpand=True, valign=Gtk.Align.CENTER)
+        a_title = Gtk.Label(label="Smart Search & Analyze", xalign=0)
+        a_title.add_css_class("analyze-card-title")
+        a_sub = Gtk.Label(
+            label="Scan your system to find what to backup,\nestimate size, and get personalized suggestions.",
+            xalign=0, wrap=True
+        )
+        a_sub.add_css_class("analyze-card-sub")
+        analyze_text.append(a_title)
+        analyze_text.append(a_sub)
+
+        analyze_btn = Gtk.Button(label="🔍  Analyze My System  →")
+        analyze_btn.add_css_class("analyze-btn")
+        analyze_btn.set_valign(Gtk.Align.END)
+        analyze_btn.set_halign(Gtk.Align.START)
+        analyze_btn.connect("clicked", lambda _: self._navigate("backup"))
+        analyze_text.append(analyze_btn)
+
+        analyze_card.append(analyze_text)
+
+        # Right side of card: animated orb (DrawingArea)
+        self._home_orb = Gtk.DrawingArea()
+        self._home_orb.set_content_width(130)
+        self._home_orb.set_content_height(130)
+        self._home_orb.set_draw_func(self._draw_home_orb)
+        self._home_orb_phase = 0.0
+        GLib.timeout_add(50, self._tick_home_orb)
+        analyze_card.append(self._home_orb)
+
+        left.append(analyze_card)
+
+        # Quick Actions header
+        qa_header = Gtk.Label(label="Quick Actions", xalign=0)
+        qa_header.add_css_class("section-title")
+        qa_header.set_margin_top(22)
+        qa_header.set_margin_start(32)
+        qa_header.set_margin_bottom(12)
+        left.append(qa_header)
+
+        # Quick action grid
+        qa_grid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        qa_grid.set_margin_start(32)
+        qa_grid.set_margin_end(24)
+        qa_grid.set_margin_bottom(16)
+
+        qa_items = [
+            ("backup",  "backup",  "Create Backup",    "Save your system setup", True),
+            ("restore", "restore", "Restore Setup",    "Recreate on a new system", False),
+            ("mapper",  "mapper",  "Map Packages",     "Translate across distros", False),
+            ("settings","ansible", "Export Playbook",  "Generate Ansible config", False),
+        ]
+        for page_key, icon_key, title, sub, is_active in qa_items:
+            card = self._make_qa_card(page_key, icon_key, title, sub, is_active)
+            qa_grid.append(card)
+
+        left.append(qa_grid)
+
+        # Estimated backup size card
+        size_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        size_card.add_css_class("estimated-size-card")
+        size_card.set_margin_start(32)
+        size_card.set_margin_end(24)
+        size_card.set_margin_bottom(28)
+        size_card.set_hexpand(True)
+
+        size_icon = Gtk.Image(icon_name="drive-harddisk-symbolic", pixel_size=28)
+        size_icon.set_opacity(0.5)
+        size_card.append(size_icon)
+
+        size_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
+        st1 = Gtk.Label(label="What will be backed up?", xalign=0)
+        st1.add_css_class("heading")
+        st2 = Gtk.Label(label="Home, dotfiles, projects, and installed packages.", xalign=0)
+        st2.add_css_class("caption")
+        size_text.append(st1)
+        size_text.append(st2)
+        size_card.append(size_text)
+
+        self._home_size_lbl = Gtk.Label(label="~  —  GB", xalign=1)
+        self._home_size_lbl.add_css_class("size-estimate-label")
+        est_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
+        est_col.append(self._home_size_lbl)
+        est_meta = Gtk.Label(label="Estimated size", xalign=1)
+        est_meta.add_css_class("caption")
+        est_col.append(est_meta)
+        size_card.append(est_col)
+        left.append(size_card)
+
+        # RIGHT panel (Readiness + Snapshots)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        right.set_vexpand(True)
+        right.set_margin_top(28)
+        right.set_margin_end(24)
+        right.set_margin_bottom(24)
+        right.set_margin_start(0)
+        right.set_size_request(240, -1)
+        outer.append(right)
+
+        # System Readiness card
+        readiness_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        readiness_card.add_css_class("side-panel-card")
+
+        rh = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        r_icon = Gtk.Image(icon_name="security-high-symbolic", pixel_size=16)
+        r_icon.set_opacity(0.7)
+        r_title = Gtk.Label(label="System Readiness", xalign=0, hexpand=True)
+        r_title.add_css_class("side-panel-title")
+        r_arrow = Gtk.Button(icon_name="go-next-symbolic")
+        r_arrow.add_css_class("flat")
+        r_arrow.connect("clicked", lambda _: self._navigate("doctor"))
+        rh.append(r_icon)
+        rh.append(r_title)
+        rh.append(r_arrow)
+        readiness_card.append(rh)
+
+        self._readiness_items_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self._readiness_items_box.set_margin_top(2)
+        # Placeholder rows until doctor runs
+        for label in ["restic", "rclone", "SSH permissions", "Disk space"]:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            dot = Gtk.Label(label="◌")
+            dot.add_css_class("dim-label")
+            lbl = Gtk.Label(label=label, xalign=0)
+            lbl.add_css_class("readiness-item-label")
+            row.append(dot)
+            row.append(lbl)
+            self._readiness_items_box.append(row)
+        readiness_card.append(self._readiness_items_box)
+        right.append(readiness_card)
+
+        # Recent Snapshots card
+        snapshots_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        snapshots_card.add_css_class("side-panel-card")
+        snapshots_card.set_vexpand(True)
+
+        sh = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        s_icon = Gtk.Image(icon_name="document-open-recent-symbolic", pixel_size=16)
+        s_icon.set_opacity(0.7)
+        s_title = Gtk.Label(label="Recent Snapshots", xalign=0, hexpand=True)
+        s_title.add_css_class("side-panel-title")
+        s_arrow = Gtk.Button(icon_name="go-next-symbolic")
+        s_arrow.add_css_class("flat")
+        s_arrow.connect("clicked", lambda _: self._navigate("restore"))
+        sh.append(s_icon)
+        sh.append(s_title)
+        sh.append(s_arrow)
+        snapshots_card.append(sh)
+
+        self._snapshots_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=2)
+        no_snap = Gtk.Label(label="No snapshots found.\nCreate a backup to get started.", wrap=True, xalign=0)
+        no_snap.add_css_class("caption")
+        no_snap.add_css_class("dim-label")
+        self._snapshots_box.append(no_snap)
+        snapshots_card.append(self._snapshots_box)
+        right.append(snapshots_card)
+
+        # Sys info label (bottom of right panel)
+        self._home_sys_label = Gtk.Label(label="Detecting system...", xalign=0, wrap=True)
+        self._home_sys_label.add_css_class("caption")
+        self._home_sys_label.add_css_class("dim-label")
+        self._home_sys_label.set_margin_top(4)
+        right.append(self._home_sys_label)
+
+    def _make_qa_card(self, page_key, icon_key, title, sub, is_active):
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        if is_active:
+            card.add_css_class("quick-action-card-active")
+        else:
+            card.add_css_class("quick-action-card")
+        card.set_hexpand(True)
+
+        btn = Gtk.Button()
+        btn.set_has_frame(False)
+        btn.add_css_class("flat")
+        btn.set_hexpand(True)
+
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=4, margin_bottom=4,
+                        margin_start=2, margin_end=2)
+        icon_img = make_svg_image(QUICK_ICONS[icon_key], 36)
+        icon_img.set_halign(Gtk.Align.START)
+        inner.append(icon_img)
+
+        t = Gtk.Label(label=title, xalign=0)
+        t.add_css_class("quick-action-title-active" if is_active else "quick-action-title")
+        s = Gtk.Label(label=sub, xalign=0, wrap=True)
+        s.add_css_class("quick-action-sub-active" if is_active else "quick-action-sub")
+        inner.append(t)
+        inner.append(s)
+        btn.set_child(inner)
+
+        btn.connect("clicked", lambda _, k=page_key: self._navigate(k))
+        # Wrap button into the card box to inherit styling
+        wrapper = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        if is_active:
+            wrapper.add_css_class("quick-action-card-active")
+        else:
+            wrapper.add_css_class("quick-action-card")
+        wrapper.set_hexpand(True)
+        wrapper.append(btn)
+        return wrapper
+
+    def _draw_home_orb(self, area, cr, w, h):
+        cx, cy = w / 2, h / 2
+        # Outer glow rings
+        for r, alpha in [(45, 0.08), (35, 0.14), (25, 0.22)]:
+            cr.set_source_rgba(0.49, 0.78, 0.63, alpha)
+            cr.arc(cx, cy, r, 0, 2 * math.pi)
+            cr.fill()
+        # Rotating arc
+        p = self._home_orb_phase
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_width(3)
+        cr.set_source_rgba(0.49, 0.78, 0.63, 0.9)
+        cr.arc(cx, cy, 42, p, p + math.pi * 1.2)
+        cr.stroke()
+        cr.set_line_width(1.5)
+        cr.set_source_rgba(0.67, 0.88, 0.75, 0.55)
+        cr.arc(cx, cy, 50, -p * 0.7, -p * 0.7 + math.pi * 0.8)
+        cr.stroke()
+        # Center dot
+        cr.set_source_rgba(0.78, 0.94, 0.86, 1.0)
+        cr.arc(cx, cy, 5, 0, 2 * math.pi)
+        cr.fill()
+
+    def _tick_home_orb(self):
+        self._home_orb_phase = (self._home_orb_phase + 0.06) % (2 * math.pi)
+        if hasattr(self, '_home_orb'):
+            self._home_orb.queue_draw()
+        return True  # keep ticking
+
+    # ════════════════════════════════════════════════════════
+    #  PAGE: BACKUP
+    # ════════════════════════════════════════════════════════
+    def _build_backup_page(self):
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self._stack.add_named(scroll, "backup")
+        page = Adw.PreferencesPage()
+        scroll.set_child(page)
+
+        # Header
+        hdr_group = Adw.PreferencesGroup()
+        hdr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4,
+                          margin_top=8, margin_bottom=4)
+        t = Gtk.Label(label="Create Backup", xalign=0)
+        t.add_css_class("page-title")
+        s = Gtk.Label(label="Encrypted, deduplicated restic snapshots to USB or cloud.", xalign=0)
+        s.add_css_class("page-sub")
+        hdr_box.append(t)
+        hdr_box.append(s)
+        hdr_group.add(hdr_box)
+        page.add(hdr_group)
+
+        # System Info
+        info_group = Adw.PreferencesGroup(title="System Environment")
+        self.host_row = Adw.ActionRow(title="Operating System", subtitle="Detecting...")
+        info_group.add(self.host_row)
+        page.add(info_group)
+        GLib.idle_add(lambda: self.host_row.set_subtitle(get_fast_system_info()[0] + " · " + get_fast_system_info()[2]))
+
+        # Smart Scan
+        self.smart_search_group = Adw.PreferencesGroup(
+            title="Smart Search &amp; Analyzer",
+            description="Analyze your home directory for smart backup recommendations."
+        )
+        smart_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16,
+                            margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
 
         self.smart_circle = Gtk.DrawingArea()
-        self.smart_circle.set_content_width(64)
-        self.smart_circle.set_content_height(64)
+        self.smart_circle.set_content_width(60)
+        self.smart_circle.set_content_height(60)
         self.smart_circle.set_draw_func(self.draw_smart_circle)
         smart_box.append(self.smart_circle)
 
-        smart_text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True, valign=Gtk.Align.CENTER)
+        smart_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True, valign=Gtk.Align.CENTER)
         self.smart_title_lbl = Gtk.Label(label="Ready to analyze directories", xalign=0)
         self.smart_title_lbl.add_css_class("heading")
         self.smart_sub_lbl = Gtk.Label(label="Click Smart Search to scan files, configs, and projects.", xalign=0, wrap=True)
         self.smart_sub_lbl.add_css_class("caption")
         self.smart_sub_lbl.add_css_class("dim-label")
-        smart_text_box.append(self.smart_title_lbl)
-        smart_text_box.append(self.smart_sub_lbl)
-        smart_box.append(smart_text_box)
+        smart_text.append(self.smart_title_lbl)
+        smart_text.append(self.smart_sub_lbl)
+        smart_box.append(smart_text)
 
         self.smart_search_btn = Gtk.Button(label="Smart Search", valign=Gtk.Align.CENTER)
         self.smart_search_btn.add_css_class("suggested-action")
@@ -376,13 +1062,9 @@ class CarryoverWindow(Adw.ApplicationWindow):
         smart_card.set_selection_mode(Gtk.SelectionMode.NONE)
         smart_card.append(smart_box)
         self.smart_search_group.add(smart_card)
-
-        self.smart_results_rows = []
         page.add(self.smart_search_group)
 
-        # Folder Selection Group (User browses and picks folders manually)
-        self.selected_folders = []
-        self.folder_rows = []
+        # Folder selection
         self.content_group = Adw.PreferencesGroup(
             title="Folders to Back Up",
             description="Browse and select the exact folders you want to include."
@@ -391,55 +1073,44 @@ class CarryoverWindow(Adw.ApplicationWindow):
         add_folder_btn.add_css_class("suggested-action")
         add_folder_btn.connect("clicked", self.on_add_backup_folder)
         self.content_group.set_header_suffix(add_folder_btn)
-
-        self.no_folders_row = Adw.ActionRow(
-            title="No folders selected",
-            subtitle="Click 'Add Folder...' to browse and choose folders"
-        )
+        self.no_folders_row = Adw.ActionRow(title="No folders selected", subtitle="Click 'Add Folder...' to browse")
         self.content_group.add(self.no_folders_row)
         page.add(self.content_group)
 
-        # Protection Group
+        # Destination
         protect_group = Adw.PreferencesGroup(title="Target &amp; Destination")
-
         self.dest_type_combo = Adw.ComboRow(title="Backup Destination Type")
         dest_model = Gtk.StringList.new(["Local Folder / USB Drive", "Google Drive / Cloud (rclone)", "Direct Path"])
         self.dest_type_combo.set_model(dest_model)
         self.dest_type_combo.connect("notify::selected", self.on_dest_type_changed)
         protect_group.add(self.dest_type_combo)
 
-        # Discovered USB devices combo (auto populated)
         self.usb_combo = Adw.ComboRow(title="Detected USB / Media Target")
         self.usb_model = Gtk.StringList.new(["Scanning for USB drives..."])
         self.usb_combo.set_model(self.usb_model)
         self.usb_combo.connect("notify::selected", self.on_usb_selected)
         protect_group.add(self.usb_combo)
 
-        # Destination Entry with Browse Button
         dest_action_row = Adw.ActionRow(title="Folder Path")
         self.backup_dest_entry = Gtk.Entry(hexpand=True, valign=Gtk.Align.CENTER)
         self.backup_dest_entry.set_text(os.path.expanduser("~/carryover-backup"))
         dest_action_row.add_suffix(self.backup_dest_entry)
-
         browse_btn = Gtk.Button(icon_name="folder-open-symbolic", valign=Gtk.Align.CENTER)
-        browse_btn.set_tooltip_text("Browse Folder / USB / Cloud Drive...")
         browse_btn.connect("clicked", self.on_browse_backup_dest)
         dest_action_row.add_suffix(browse_btn)
         protect_group.add(dest_action_row)
 
         self.backup_pass_entry = Adw.PasswordEntryRow(title="Encryption Passphrase")
-        self.backup_dryrun_sw = Adw.SwitchRow(title="Dry Run Only", subtitle="Simulate scan and file counts without writing data", active=False)
-
+        self.backup_dryrun_sw = Adw.SwitchRow(title="Dry Run Only",
+                                              subtitle="Simulate scan and file counts without writing data",
+                                              active=False)
         protect_group.add(self.backup_pass_entry)
         protect_group.add(self.backup_dryrun_sw)
         page.add(protect_group)
 
-        # Auto discover USB
-        GLib.idle_add(self.scan_usb_devices)
-
-        # Action Group
+        # Action
         action_group = Adw.PreferencesGroup()
-        self.backup_btn = Gtk.Button(label="Start Encrypted Backup", margin_top=8, margin_bottom=8)
+        self.backup_btn = Gtk.Button(label="Start Encrypted Backup", margin_top=8, margin_bottom=4)
         self.backup_btn.add_css_class("suggested-action")
         self.backup_btn.add_css_class("pill")
         self.backup_btn.connect("clicked", self.on_start_backup)
@@ -453,18 +1124,413 @@ class CarryoverWindow(Adw.ApplicationWindow):
         self.backup_status_lbl.set_wrap(True)
         self.backup_status_lbl.add_css_class("caption")
         action_group.add(self.backup_status_lbl)
-
         page.add(action_group)
 
-        # Auto-query host environment
-        GLib.idle_add(self.query_host_info)
+    # ════════════════════════════════════════════════════════
+    #  PAGE: RESTORE
+    # ════════════════════════════════════════════════════════
+    def _build_restore_page(self):
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self._stack.add_named(scroll, "restore")
+        page = Adw.PreferencesPage()
+        scroll.set_child(page)
 
+        hdr_group = Adw.PreferencesGroup()
+        hdr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=8, margin_bottom=4)
+        t = Gtk.Label(label="Restore Setup", xalign=0)
+        t.add_css_class("page-title")
+        s = Gtk.Label(label="Cross-distro snapshot restoration with package translation.", xalign=0)
+        s.add_css_class("page-sub")
+        hdr_box.append(t)
+        hdr_box.append(s)
+        hdr_group.add(hdr_box)
+        page.add(hdr_group)
+
+        repo_group = Adw.PreferencesGroup(title="Repository Parameters")
+        self.restore_source_combo = Adw.ComboRow(title="Backup Source")
+        self.restore_source_model = Gtk.StringList.new(["Auto-detecting USB & Cloud..."])
+        self.restore_source_combo.set_model(self.restore_source_model)
+        self.restore_source_combo.connect("notify::selected", self.on_restore_source_selected)
+        repo_group.add(self.restore_source_combo)
+
+        restore_loc_row = Adw.ActionRow(title="Repository Path / URL")
+        self.restore_dest_entry = Gtk.Entry(hexpand=True, valign=Gtk.Align.CENTER)
+        self.restore_dest_entry.set_text(os.path.expanduser("~/carryover-backup"))
+        restore_loc_row.add_suffix(self.restore_dest_entry)
+        browse_restore_btn = Gtk.Button(icon_name="folder-open-symbolic", valign=Gtk.Align.CENTER)
+        browse_restore_btn.connect("clicked", self.on_browse_restore_dest)
+        restore_loc_row.add_suffix(browse_restore_btn)
+        repo_group.add(restore_loc_row)
+
+        self.restore_snap_entry = Adw.EntryRow(title="Snapshot Identifier")
+        self.restore_snap_entry.set_text("latest")
+        self.restore_pass_entry = Adw.PasswordEntryRow(title="Decryption Passphrase")
+        repo_group.add(self.restore_snap_entry)
+        repo_group.add(self.restore_pass_entry)
+        page.add(repo_group)
+
+        policy_group = Adw.PreferencesGroup(title="Placement &amp; Options")
+        self.path_mode_combo = Adw.ComboRow(title="Path Placement Mode")
+        self.path_mode_combo.set_model(Gtk.StringList.new([
+            "Home-Relative (Adapt Username)", "Exact System Path", "Ask on Conflict"
+        ]))
+        policy_group.add(self.path_mode_combo)
+
+        self.conflict_combo = Adw.ComboRow(title="Conflict Resolution Policy")
+        self.conflict_combo.set_model(Gtk.StringList.new([
+            "keep_both (create timestamped safety copy)", "overwrite", "skip (preserve existing files)"
+        ]))
+        policy_group.add(self.conflict_combo)
+
+        self.sw_use_ansible = Adw.SwitchRow(
+            title="Use Ansible Playbook for Restore",
+            subtitle="Idempotent package install, dotfile merge, and project rebuilds",
+            active=True
+        )
+        policy_group.add(self.sw_use_ansible)
+
+        self.restore_plan_only_sw = Adw.SwitchRow(
+            title="Plan Only (Dry Run)",
+            subtitle="Simulate extraction, package resolution, and file placement",
+            active=True
+        )
+        policy_group.add(self.restore_plan_only_sw)
+        page.add(policy_group)
+
+        action_group = Adw.PreferencesGroup()
+        self.restore_btn = Gtk.Button(label="Run Restore Pipeline", margin_top=8, margin_bottom=4)
+        self.restore_btn.add_css_class("suggested-action")
+        self.restore_btn.add_css_class("pill")
+        self.restore_btn.connect("clicked", self.on_start_restore)
+        action_group.add(self.restore_btn)
+
+        self.restore_status_lbl = Gtk.Label(label="", xalign=0)
+        self.restore_status_lbl.set_wrap(True)
+        self.restore_status_lbl.add_css_class("caption")
+        action_group.add(self.restore_status_lbl)
+        page.add(action_group)
+
+    # ════════════════════════════════════════════════════════
+    #  PAGE: PACKAGE MAPPER
+    # ════════════════════════════════════════════════════════
+    def _build_mapper_page(self):
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self._stack.add_named(scroll, "mapper")
+        page = Adw.PreferencesPage()
+        scroll.set_child(page)
+
+        hdr_group = Adw.PreferencesGroup()
+        hdr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=8, margin_bottom=4)
+        t = Gtk.Label(label="Package Mapper", xalign=0)
+        t.add_css_class("page-title")
+        s = Gtk.Label(label="Translate package names between apt, pacman, dnf, and zypper.", xalign=0)
+        s.add_css_class("page-sub")
+        hdr_box.append(t)
+        hdr_box.append(s)
+        hdr_group.add(hdr_box)
+        page.add(hdr_group)
+
+        group = Adw.PreferencesGroup(title="Cross-Distribution Package Translation")
+        self.pkg_input = Adw.EntryRow(title="Package Name")
+        self.pkg_input.set_text("build-essential")
+        self.from_pm_combo = Adw.ComboRow(title="Source Package Manager")
+        self.from_pm_combo.set_model(Gtk.StringList.new(["apt (Debian/Ubuntu)", "pacman (Arch)", "dnf (Fedora)", "zypper (openSUSE)"]))
+        self.from_pm_combo.set_selected(0)
+        self.to_pm_combo = Adw.ComboRow(title="Target Package Manager")
+        self.to_pm_combo.set_model(Gtk.StringList.new(["pacman (Arch)", "dnf (Fedora)", "apt (Debian/Ubuntu)", "zypper (openSUSE)"]))
+        self.to_pm_combo.set_selected(0)
+        group.add(self.pkg_input)
+        group.add(self.from_pm_combo)
+        group.add(self.to_pm_combo)
+
+        btn_translate = Gtk.Button(label="Translate Package", margin_top=8)
+        btn_translate.add_css_class("suggested-action")
+        btn_translate.connect("clicked", self.on_translate_package)
+        group.add(btn_translate)
+
+        self.mapper_result_row = Adw.ActionRow(title="Resolution", subtitle="Press Translate to resolve mapping.")
+        group.add(self.mapper_result_row)
+        page.add(group)
+
+        quick_group = Adw.PreferencesGroup(title="Quick Candidates")
+        box = Gtk.FlowBox(margin_top=4, margin_bottom=4, selection_mode=Gtk.SelectionMode.NONE)
+        for c in ["build-essential", "git", "neovim", "ripgrep", "libssl-dev", "python3-pip", "docker.io", "curl"]:
+            btn = Gtk.Button(label=c)
+            btn.connect("clicked", lambda _, name=c: self.set_and_translate_pkg(name))
+            box.append(btn)
+        quick_group.add(box)
+        page.add(quick_group)
+
+    # ════════════════════════════════════════════════════════
+    #  PAGE: DOCTOR
+    # ════════════════════════════════════════════════════════
+    def _build_doctor_page(self):
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self._stack.add_named(scroll, "doctor")
+        page = Adw.PreferencesPage()
+        scroll.set_child(page)
+
+        hdr_group = Adw.PreferencesGroup()
+        hdr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=8, margin_bottom=4)
+        t = Gtk.Label(label="System Doctor", xalign=0)
+        t.add_css_class("page-title")
+        s = Gtk.Label(label="Preflight checks for restic, SSH, disk space, and permissions.", xalign=0)
+        s.add_css_class("page-sub")
+        hdr_box.append(t)
+        hdr_box.append(s)
+        hdr_group.add(hdr_box)
+        page.add(hdr_group)
+
+        self.doctor_group = Adw.PreferencesGroup(title="System Diagnostics Checklist")
+        btn_run = Gtk.Button(label="Run System Diagnostics", margin_top=4, margin_bottom=8)
+        btn_run.add_css_class("suggested-action")
+        btn_run.connect("clicked", self.on_run_doctor)
+        self.doctor_group.add(btn_run)
+        page.add(self.doctor_group)
+
+    # ════════════════════════════════════════════════════════
+    #  PAGE: SETTINGS
+    # ════════════════════════════════════════════════════════
+    def _build_settings_page(self):
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self._stack.add_named(scroll, "settings")
+        page = Adw.PreferencesPage()
+        scroll.set_child(page)
+
+        hdr_group = Adw.PreferencesGroup()
+        hdr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=8, margin_bottom=4)
+        t = Gtk.Label(label="Settings & Export", xalign=0)
+        t.add_css_class("page-title")
+        s = Gtk.Label(label="Exclusions, Ansible export, and application preferences.", xalign=0)
+        s.add_css_class("page-sub")
+        hdr_box.append(t)
+        hdr_box.append(s)
+        hdr_group.add(hdr_box)
+        page.add(hdr_group)
+
+        prefs_group = Adw.PreferencesGroup(title="Migration Exclusions")
+        row_excludes = Adw.EntryRow(title="Global Skip Patterns")
+        row_excludes.set_text("node_modules, .gradle, build, dist, target, venv, .venv, __pycache__, .cache")
+        prefs_group.add(row_excludes)
+        page.add(prefs_group)
+
+        export_group = Adw.PreferencesGroup(title="Headless Automation (Ansible)")
+        export_row = Adw.ActionRow(
+            title="Export Ansible Playbook",
+            subtitle="Generate an idempotent playbook.yml to provision new systems headlessly."
+        )
+        btn_export = Gtk.Button(label="Export Playbook", valign=Gtk.Align.CENTER)
+        btn_export.connect("clicked", self.on_export_ansible)
+        export_row.add_suffix(btn_export)
+        export_group.add(export_row)
+        page.add(export_group)
+
+        guide_group = Adw.PreferencesGroup(title="Application Guide &amp; Tour")
+        guide_row = Adw.ActionRow(
+            title="App Onboarding &amp; Overview",
+            subtitle="Replay the interactive onboarding guide."
+        )
+        btn_guide = Gtk.Button(label="Open Guide", valign=Gtk.Align.CENTER)
+        btn_guide.connect("clicked", lambda _: self.show_onboarding(force=True))
+        guide_row.add_suffix(btn_guide)
+        guide_group.add(guide_row)
+        page.add(guide_group)
+
+    # ════════════════════════════════════════════════════════
+    #  ONBOARDING — dark cinematic 3-screen carousel
+    # ════════════════════════════════════════════════════════
+    def check_first_run_onboarding(self):
+        flag_path = os.path.expanduser("~/.config/carryover/.onboarding_done")
+        if not os.path.exists(flag_path):
+            self.show_onboarding(force=False)
+
+    def show_onboarding(self, force=False):
+        flag_path = os.path.expanduser("~/.config/carryover/.onboarding_done")
+        dialog = Adw.Window(transient_for=self, modal=True, title="")
+        dialog.set_default_size(560, 640)
+        dialog.set_resizable(False)
+
+        ob_provider = Gtk.CssProvider()
+        ob_provider.load_from_data(APP_CSS.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            dialog.get_display(), ob_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        def close_tour(_=None):
+            try:
+                os.makedirs(os.path.dirname(flag_path), exist_ok=True)
+                with open(flag_path, "w") as f:
+                    f.write("1\n")
+            except Exception:
+                pass
+            dialog.close()
+
+        screens = [
+            {
+                "bg":    "ob-screen-bg-1",
+                "step":  "STEP 1 OF 3",
+                "svg":   OB_SVGS[0],
+                "title": "Migrate Your\nLinux Workstation",
+                "desc":  "CarryOver backs up everything that makes your system yours — dotfiles, SSH keys, projects, packages — then restores it perfectly on any distro.",
+                "features": [
+                    ("🔒", "Military-Grade Encryption", "AES-256 deduplicated restic snapshots. Your data, locked tight."),
+                    ("☁", "Local & Cloud Flexibility", "USB drives, local folders, or Google Drive — your choice, zero friction."),
+                ],
+            },
+            {
+                "bg":    "ob-screen-bg-2",
+                "step":  "STEP 2 OF 3",
+                "svg":   OB_SVGS[1],
+                "title": "Smart Discovery\n& Targeted Backup",
+                "desc":  "An intelligent scanner suggests what matters. Dotfiles, SSH keys, dev workspaces, and configs — ready in one click.",
+                "features": [
+                    ("🔍", "Instant Smart Scan", "Identifies .bashrc, .zshrc, .ssh, .config, and dev projects automatically."),
+                    ("📦", "Package Inventory", "Captures your installed packages so they reinstall exactly on a new machine."),
+                ],
+            },
+            {
+                "bg":    "ob-screen-bg-3",
+                "step":  "STEP 3 OF 3",
+                "svg":   OB_SVGS[2],
+                "title": "One-Click\nCross-Distro Restore",
+                "desc":  "Switch from Ubuntu to Arch, Fedora to Debian — CarryOver translates packages, places dotfiles, and even exports an Ansible playbook.",
+                "features": [
+                    ("🔄", "Cross-Distro Package Mapping", "Translates between apt, pacman, dnf, and zypper automatically."),
+                    ("⚙", "Ansible Automation", "Export an idempotent playbook to provision fleets headlessly."),
+                ],
+            },
+        ]
+
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        main_box.add_css_class("onboarding-window")
+
+        # Thin top bar with skip
+        top_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0,
+                          margin_top=14, margin_end=18, margin_bottom=0, margin_start=18)
+        logo_mini = make_svg_image(ICON_LOGO_SVG, 28)
+        top_bar.append(logo_mini)
+        spacer_top = Gtk.Box(hexpand=True)
+        top_bar.append(spacer_top)
+        skip_btn = Gtk.Button(label="Skip")
+        skip_btn.add_css_class("ob-skip-btn")
+        skip_btn.set_has_frame(False)
+        skip_btn.connect("clicked", close_tour)
+        top_bar.append(skip_btn)
+        main_box.append(top_bar)
+
+        # Carousel
+        carousel = Adw.Carousel(hexpand=True, vexpand=True)
+        carousel.set_allow_mouse_drag(True)
+        carousel.set_allow_scroll_wheel(True)
+
+        for sc in screens:
+            pg = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0,
+                         margin_start=28, margin_end=28, margin_top=20, margin_bottom=8)
+            pg.add_css_class(sc["bg"])
+
+            # Step pill
+            pill_box = Gtk.Box(halign=Gtk.Align.CENTER, margin_bottom=12)
+            pill = Gtk.Label(label=sc["step"])
+            pill.add_css_class("ob-step-pill")
+            pill_box.append(pill)
+            pg.append(pill_box)
+
+            # Illustration
+            svg_img = make_svg_image(sc["svg"])
+            svg_img.set_halign(Gtk.Align.CENTER)
+            svg_img.set_margin_bottom(18)
+            pg.append(svg_img)
+
+            # Title
+            title_lbl = Gtk.Label(label=sc["title"], justify=Gtk.Justification.CENTER, wrap=True)
+            title_lbl.add_css_class("ob-title")
+            title_lbl.set_halign(Gtk.Align.CENTER)
+            pg.append(title_lbl)
+
+            # Description
+            desc_lbl = Gtk.Label(label=sc["desc"], justify=Gtk.Justification.CENTER, wrap=True)
+            desc_lbl.add_css_class("ob-desc")
+            desc_lbl.set_halign(Gtk.Align.CENTER)
+            desc_lbl.set_margin_top(10)
+            desc_lbl.set_margin_bottom(18)
+            pg.append(desc_lbl)
+
+            # Feature cards
+            for emoji, feat_title, feat_sub in sc["features"]:
+                feat_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+                feat_card.add_css_class("ob-feature-card")
+                feat_card.set_margin_bottom(8)
+
+                em_lbl = Gtk.Label(label=emoji)
+                em_lbl.set_size_request(32, 32)
+                em_lbl.set_valign(Gtk.Align.CENTER)
+                feat_card.append(em_lbl)
+
+                feat_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
+                ft = Gtk.Label(label=feat_title, xalign=0)
+                ft.add_css_class("ob-feature-title")
+                fs = Gtk.Label(label=feat_sub, xalign=0, wrap=True)
+                fs.add_css_class("ob-feature-sub")
+                feat_text.append(ft)
+                feat_text.append(fs)
+                feat_card.append(feat_text)
+                pg.append(feat_card)
+
+            carousel.append(pg)
+
+        main_box.append(carousel)
+
+        # Bottom: dots + button
+        bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
+                         margin_start=28, margin_end=28, margin_top=16, margin_bottom=28)
+
+        # Custom dot indicators
+        dots_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, halign=Gtk.Align.CENTER)
+        dots_widgets = []
+        for i in range(3):
+            d = Gtk.Box()
+            d.add_css_class("ob-dot-active" if i == 0 else "ob-dot")
+            dots_widgets.append(d)
+            dots_box.append(d)
+        bottom.append(dots_box)
+
+        btn_next = Gtk.Button(label="Continue")
+        btn_next.add_css_class("ob-next-btn")
+        btn_next.set_halign(Gtk.Align.FILL)
+        bottom.append(btn_next)
+
+        def on_page_changed(c, _):
+            idx = int(round(c.get_position()))
+            for i, d in enumerate(dots_widgets):
+                d.remove_css_class("ob-dot")
+                d.remove_css_class("ob-dot-active")
+                d.add_css_class("ob-dot-active" if i == idx else "ob-dot")
+            if idx >= 2:
+                btn_next.set_label("Get Started 🚀")
+            else:
+                btn_next.set_label("Continue")
+
+        carousel.connect("page-changed", on_page_changed)
+
+        def on_next(_):
+            idx = int(round(carousel.get_position()))
+            if idx < 2:
+                carousel.scroll_to(carousel.get_nth_page(idx + 1), True)
+            else:
+                close_tour()
+
+        btn_next.connect("clicked", on_next)
+        main_box.append(bottom)
+
+        dialog.set_content(main_box)
+        dialog.present()
+
+    # ════════════════════════════════════════════════════════
+    #  BACKUP LOGIC (unchanged, carried forward)
+    # ════════════════════════════════════════════════════════
     def scan_usb_devices(self):
-        """Find mounted USB drives under /media, /run/media, and cloud mounts."""
         user = os.environ.get("USER", "")
         candidates = []
-
-        # Check user media mounts
         for base in [f"/media/{user}", f"/run/media/{user}", "/mnt"]:
             if os.path.isdir(base):
                 try:
@@ -474,15 +1540,11 @@ class CarryoverWindow(Adw.ApplicationWindow):
                             candidates.append((f"USB: {d} ({p})", os.path.join(p, "carryover-backup")))
                 except Exception:
                     pass
-
-        # Check local Google Drive mounts
         gdrive_path = os.path.expanduser("~/GoogleDrive")
         if os.path.isdir(gdrive_path):
             candidates.append(("Cloud: Google Drive (~/GoogleDrive)", os.path.join(gdrive_path, "carryover-backup")))
-
         home_default = os.path.expanduser("~/carryover-backup")
         self.discovered_targets = [("Default: ~/carryover-backup", home_default)] + candidates
-
         new_model = Gtk.StringList.new([label for label, _ in self.discovered_targets])
         self.usb_combo.set_model(new_model)
 
@@ -494,17 +1556,16 @@ class CarryoverWindow(Adw.ApplicationWindow):
 
     def on_dest_type_changed(self, combo, _):
         idx = combo.get_selected()
-        if idx == 0:  # Local / USB
+        if idx == 0:
             self.usb_combo.set_visible(True)
             self.backup_dest_entry.set_text(os.path.expanduser("~/carryover-backup"))
-        elif idx == 1:  # Google Drive / Cloud
+        elif idx == 1:
             self.usb_combo.set_visible(False)
             self.prompt_gdrive_auth()
-        else:  # Custom path
+        else:
             self.usb_combo.set_visible(False)
 
     def prompt_gdrive_auth(self):
-        """Prompt to authenticate Google Drive and prepare cloud backup path."""
         if not shutil.which("rclone"):
             dlg = Adw.AlertDialog(
                 heading="rclone Not Installed",
@@ -512,39 +1573,17 @@ class CarryoverWindow(Adw.ApplicationWindow):
             )
             dlg.add_response("ok", "OK")
             dlg.present(self)
-            self.backup_status_lbl.set_text("Error: rclone is not installed. Run: sudo apt install rclone")
+            self.backup_status_lbl.set_text("Error: rclone is not installed.")
             return
-
-        # Check current cloud status
-        cloud_cfg_file = os.path.expanduser("~/.config/carryover/cloud.json")
-        is_authenticated = False
-        saved_account = ""
-        if os.path.exists(cloud_cfg_file):
-            try:
-                with open(cloud_cfg_file, 'r') as f:
-                    data = json.load(f)
-                    if data.get("provider") == "gdrive" and data.get("auth_token"):
-                        is_authenticated = True
-                        saved_account = data.get("auth_token", "")
-            except Exception:
-                pass
-
-        # Target Google Drive backup folder path
         gdrive_folder = "rclone:gdrive:carryover-backup"
         self.backup_dest_entry.set_text(gdrive_folder)
-
-        # Dialog asking to authenticate
         dialog = Adw.AlertDialog(
             heading="Google Drive Authentication",
-            body=(
-                f"Connect Google Drive to create and sync your backup folder.\n\n"
-                f"Status: {'Connected as ' + saved_account if is_authenticated else 'Authentication Required'}\n"
-                f"Target Folder: GoogleDrive/carryover-backup"
-            )
+            body="Connect Google Drive to sync your backup folder.\n\nTarget: GoogleDrive/carryover-backup"
         )
         dialog.add_response("cancel", "Cancel")
-        dialog.add_response("auth", "Authenticate & Connect" if not is_authenticated else "Re-authenticate")
-        dialog.add_response("proceed", "Use Existing Access" if is_authenticated else "Continue")
+        dialog.add_response("auth", "Authenticate & Connect")
+        dialog.add_response("proceed", "Use Existing Access")
         dialog.set_response_appearance("auth", Adw.ResponseAppearance.SUGGESTED)
 
         def on_auth_response(dlg, res):
@@ -554,10 +1593,8 @@ class CarryoverWindow(Adw.ApplicationWindow):
                     self.perform_gdrive_login(gdrive_folder)
                 elif resp == "proceed":
                     self.ensure_gdrive_target(gdrive_folder)
-                    self.backup_dest_entry.set_text(gdrive_folder)
                     self.backup_status_lbl.set_text(f"Google Drive target configured: {gdrive_folder}")
                 else:
-                    # Cancelled; switch back to local
                     self.dest_type_combo.set_selected(0)
             except Exception:
                 pass
@@ -565,7 +1602,6 @@ class CarryoverWindow(Adw.ApplicationWindow):
         dialog.choose(self, None, on_auth_response)
 
     def ensure_gdrive_target(self, folder_path):
-        """Ensure the target Google Drive backup folder exists."""
         try:
             if folder_path.startswith("rclone:"):
                 rclone_target = folder_path[len("rclone:"):]
@@ -576,17 +1612,12 @@ class CarryoverWindow(Adw.ApplicationWindow):
             pass
 
     def perform_gdrive_login(self, folder_path):
-        """Run rclone OAuth2 flow in the user's browser and configure the gdrive remote."""
         self.backup_status_lbl.set_text("Opening browser for Google Drive authentication...")
 
         def auth_thread():
             try:
-                proc = subprocess.run(
-                    ["rclone", "config", "create", "gdrive", "drive"],
-                    capture_output=True,
-                    text=True,
-                    timeout=180,
-                )
+                proc = subprocess.run(["rclone", "config", "create", "gdrive", "drive"],
+                                      capture_output=True, text=True, timeout=180)
                 if proc.returncode == 0:
                     GLib.idle_add(self.on_gdrive_auth_success, folder_path, "gdrive")
                 else:
@@ -601,70 +1632,42 @@ class CarryoverWindow(Adw.ApplicationWindow):
         threading.Thread(target=auth_thread, daemon=True).start()
 
     def on_gdrive_auth_success(self, folder_path, account_email):
-        """Called when user successfully authenticates in Chrome."""
-        # Persist cloud configuration
         os.makedirs(os.path.expanduser("~/.config/carryover"), exist_ok=True)
         try:
-            subprocess.run([
-                self.carryover_bin, "cloud",
-                "--provider", "gdrive",
-                "--path", folder_path,
-                "--auth", account_email,
-                "--json"
-            ], capture_output=True, text=True, timeout=5)
+            subprocess.run([self.carryover_bin, "cloud", "--provider", "gdrive",
+                            "--path", folder_path, "--auth", account_email, "--json"],
+                           capture_output=True, text=True, timeout=5)
         except Exception:
             pass
-
         self.ensure_gdrive_target(folder_path)
         self.backup_dest_entry.set_text(folder_path)
         self.backup_status_lbl.set_text(f"Google Drive authenticated ({account_email}). Destination ready.")
 
-        success_dialog = Adw.AlertDialog(
-            heading="Google Drive Connected",
-            body=(
-                f"Successfully authenticated Google Drive account ({account_email}).\n\n"
-                f"Backup target created at:\n{folder_path}\n\n"
-                f"Enter your encryption passphrase and press 'Start Encrypted Backup' to begin."
-            )
-        )
-        success_dialog.add_response("ok", "OK")
-        success_dialog.set_default_response("ok")
-        success_dialog.choose(self, None, lambda *args: None)
-
     def draw_smart_circle(self, area, cr, width, height):
-        """Render smooth animated SVG-style circular ring."""
         cx, cy = width / 2.0, height / 2.0
-        radius = min(width, height) / 2.0 - 6.0
-
-        # Background track circle
-        cr.set_line_width(4.5)
-        cr.set_source_rgba(0.55, 0.58, 0.65, 0.22)
+        radius = min(width, height) / 2.0 - 5.0
+        cr.set_line_width(4.0)
+        cr.set_source_rgba(0.55, 0.58, 0.65, 0.20)
         cr.arc(cx, cy, radius, 0, 2 * math.pi)
         cr.stroke()
-
         if self.smart_scanning:
-            # Smooth rotating primary arc
             start = self.smart_anim_phase
             span = math.pi * 1.15 + 0.45 * math.sin(self.smart_anim_phase * 1.6)
             cr.set_line_cap(cairo.LINE_CAP_ROUND)
-            cr.set_line_width(4.5)
+            cr.set_line_width(4.0)
             cr.set_source_rgba(0.21, 0.52, 0.89, 1.0)
             cr.arc(cx, cy, radius, start, start + span)
             cr.stroke()
-
-            # Inner counter-rotating accent arc
-            inner_r = radius - 8.0
-            cr.set_line_width(2.5)
-            cr.set_source_rgba(0.38, 0.72, 0.98, 0.75)
+            inner_r = radius - 7.0
+            cr.set_line_width(2.0)
+            cr.set_source_rgba(0.38, 0.72, 0.98, 0.70)
             cr.arc(cx, cy, inner_r, -start * 1.4, -start * 1.4 + math.pi * 0.75)
             cr.stroke()
         elif self.smart_scan_done:
-            # Completed green ring + checkmark
-            cr.set_line_width(4.5)
+            cr.set_line_width(4.0)
             cr.set_source_rgba(0.18, 0.76, 0.44, 1.0)
             cr.arc(cx, cy, radius, 0, 2 * math.pi)
             cr.stroke()
-
             cr.set_line_cap(cairo.LINE_CAP_ROUND)
             cr.set_line_join(cairo.LINE_JOIN_ROUND)
             cr.set_line_width(3.5)
@@ -673,9 +1676,8 @@ class CarryoverWindow(Adw.ApplicationWindow):
             cr.line_to(cx + 9, cy - 6)
             cr.stroke()
         else:
-            # Idle subtle pulse ring
             cr.set_line_width(3.5)
-            cr.set_source_rgba(0.21, 0.52, 0.89, 0.45)
+            cr.set_source_rgba(0.21, 0.52, 0.89, 0.40)
             cr.arc(cx, cy, radius, -math.pi / 2, math.pi * 0.8)
             cr.stroke()
 
@@ -696,14 +1698,11 @@ class CarryoverWindow(Adw.ApplicationWindow):
         self.smart_search_btn.set_label("Analyzing...")
         self.smart_title_lbl.set_text("Analyzing directories...")
         self.smart_sub_lbl.set_text("Scanning home folders, dotfiles, and developer projects...")
-
         for r in self.smart_results_rows:
             self.smart_search_group.remove(r)
         self.smart_results_rows.clear()
-
         if self.smart_anim_timer is None:
             self.smart_anim_timer = GLib.timeout_add(16, self._smart_anim_tick)
-
         threading.Thread(target=self._run_smart_analysis, daemon=True).start()
 
     def _format_size(self, num_bytes):
@@ -750,34 +1749,35 @@ class CarryoverWindow(Adw.ApplicationWindow):
             (".cache", False, "Skip suggested: temporary application cache"),
             ("node_modules", False, "Skip suggested: regenerable dependencies"),
         ]
-
         suggestions = []
         seen = set()
+        total_size = 0
         for name, recommended, reason in rules:
             full_path = os.path.join(home, name)
             if os.path.exists(full_path) and full_path not in seen:
                 seen.add(full_path)
                 size_b = self._dir_size_limited(full_path)
+                if recommended:
+                    total_size += size_b
                 suggestions.append({
-                    "name": name,
-                    "path": full_path,
-                    "recommended": recommended,
-                    "reason": reason,
-                    "size": self._format_size(size_b),
+                    "name": name, "path": full_path, "recommended": recommended,
+                    "reason": reason, "size": self._format_size(size_b), "size_b": size_b,
                 })
+        GLib.idle_add(self._on_smart_scan_complete, suggestions, total_size)
 
-        GLib.idle_add(self._on_smart_scan_complete, suggestions)
-
-    def _on_smart_scan_complete(self, suggestions):
+    def _on_smart_scan_complete(self, suggestions, total_size):
         self.smart_scanning = False
         self.smart_scan_done = True
         self.smart_circle.queue_draw()
         self.smart_search_btn.set_sensitive(True)
         self.smart_search_btn.set_label("Re-analyze")
-
         rec_count = sum(1 for s in suggestions if s["recommended"])
         self.smart_title_lbl.set_text(f"Analysis Complete · {len(suggestions)} items found")
         self.smart_sub_lbl.set_text(f"{rec_count} recommended for backup. Toggle switches below to customize.")
+
+        # Update home page size estimate
+        if hasattr(self, '_home_size_lbl'):
+            self._home_size_lbl.set_text(f"~ {self._format_size(total_size)}")
 
         for item in suggestions:
             badge = "Recommended" if item["recommended"] else "Optional / Skip"
@@ -789,10 +1789,8 @@ class CarryoverWindow(Adw.ApplicationWindow):
             row.connect("notify::active", self._on_smart_row_toggled, item["path"])
             self.smart_search_group.add(row)
             self.smart_results_rows.append(row)
-
             if item["recommended"] and item["path"] not in self.selected_folders:
                 self.selected_folders.append(item["path"])
-
         self.refresh_selected_folders_ui()
 
     def _on_smart_row_toggled(self, row, _, path):
@@ -844,62 +1842,27 @@ class CarryoverWindow(Adw.ApplicationWindow):
             try:
                 folder = dlg.select_folder_finish(res)
                 if folder:
-                    path = folder.get_path()
-                    self.backup_dest_entry.set_text(os.path.join(path, "carryover-backup"))
+                    self.backup_dest_entry.set_text(os.path.join(folder.get_path(), "carryover-backup"))
             except Exception:
                 pass
         dialog.select_folder(self, None, on_open_folder)
-
-    def query_host_info(self):
-        # Instantly show system environment without blocking UI
-        self.host_row.set_subtitle(get_fast_system_info())
-
-        def bg_audit():
-            try:
-                res = subprocess.run([self.carryover_bin, "scan", "--json"], capture_output=True, text=True, timeout=5)
-                if res.stdout:
-                    for line in res.stdout.strip().splitlines():
-                        try:
-                            data = json.loads(line)
-                            if "backup_meta" in data:
-                                src = data["backup_meta"]["source"]
-                                sub = f"{src.get('os_id', 'Linux').capitalize()} {src.get('os_version', '')} ({src.get('arch', '')}) · User: {src.get('username', '')} · PM: {src.get('package_manager', '')}"
-                                GLib.idle_add(self.host_row.set_subtitle, sub)
-                                return
-                        except Exception:
-                            pass
-            except Exception:
-                pass
-        threading.Thread(target=bg_audit, daemon=True).start()
 
     def on_start_backup(self, _):
         dest = self.backup_dest_entry.get_text().strip()
         password = self.backup_pass_entry.get_text()
         dry_run = self.backup_dryrun_sw.get_active()
-
         if not self.selected_folders:
-            self.backup_status_lbl.set_text("Error: Select at least one folder to back up using 'Add Folder...'.")
+            self.backup_status_lbl.set_text("Error: Select at least one folder to back up.")
             return
-
         if not password and not dry_run:
             self.backup_status_lbl.set_text("Error: Passphrase is required to encrypt backup repository.")
             return
-
-        if self.dest_type_combo.get_selected() == 0:
-            selected_usb = self.usb_combo.get_selected_item()
-            usb_label = selected_usb.get_string() if selected_usb else ""
-            if usb_label.startswith("Default:"):
-                self.backup_status_lbl.set_text("Error: No USB drive attached. Plug in a USB drive or select 'Direct Path' / 'Google Drive'.")
-                return
-
-        # Ensure destination directory structure exists before backup starts
         if not (dest.startswith("rclone:") or dest.startswith("s3:") or dest.startswith("rest:")):
             try:
                 os.makedirs(dest, exist_ok=True)
             except Exception as e:
                 self.backup_status_lbl.set_text(f"Error creating destination folder: {e}")
                 return
-
         self.backup_btn.set_sensitive(False)
         self.backup_progress.set_visible(True)
         self.backup_progress.pulse()
@@ -913,7 +1876,6 @@ class CarryoverWindow(Adw.ApplicationWindow):
             if password:
                 env["RESTIC_PASSWORD"] = password
             env["CARRYOVER_CUSTOM_FOLDERS"] = ":".join(self.selected_folders)
-
             try:
                 proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
                 stdout, stderr = proc.communicate()
@@ -927,121 +1889,22 @@ class CarryoverWindow(Adw.ApplicationWindow):
         self.backup_btn.set_sensitive(True)
         self.backup_progress.set_visible(False)
         if returncode == 0:
-            status_text = "Backup simulation successful." if dry_run else "Backup completed & verified with restic."
-            self.backup_status_lbl.set_text(status_text)
+            msg = "Backup simulation successful." if dry_run else "Backup completed & verified with restic."
+            self.backup_status_lbl.set_text(msg)
+            # Refresh snapshots panel
+            threading.Thread(target=self._refresh_snapshots_panel, daemon=True).start()
         else:
             raw_err = (stderr.strip() + "\n" + stdout.strip()).strip() or "Process failed"
             friendly_err = format_friendly_error(raw_err, is_restore=False)
             self.backup_status_lbl.set_text(f"Notice: {friendly_err}")
 
-    # ---------------------------------------------------------
-    # TAB 2: RESTORE
-    # ---------------------------------------------------------
-    def setup_restore_page(self):
-        page = Adw.PreferencesPage()
-        self.view_stack.add_titled_with_icon(page, "restore", "Restore", "view-refresh-symbolic")
-
-        # Visual Hero Banner
-        hero_group = Adw.PreferencesGroup()
-        hero_banner = create_page_hero(
-            "restore",
-            "CROSS-DISTRO RESTORATION",
-            "Safe Workstation Recovery & Extraction",
-            "Select a snapshot to preview dry-run placement, resolve packages, or execute complete system restore.",
-            "hero-accent-green"
-        )
-        hero_group.add(hero_banner)
-        page.add(hero_group)
-
-        repo_group = Adw.PreferencesGroup(title="Repository Parameters")
-
-        # Source Selection (Discovered USB / Cloud / Custom)
-        self.restore_source_combo = Adw.ComboRow(title="Backup Source")
-        self.restore_source_model = Gtk.StringList.new(["Auto-detecting USB & Cloud..."])
-        self.restore_source_combo.set_model(self.restore_source_model)
-        self.restore_source_combo.connect("notify::selected", self.on_restore_source_selected)
-        repo_group.add(self.restore_source_combo)
-
-        # Restore location row with Browse Button
-        restore_loc_row = Adw.ActionRow(title="Repository Path / URL")
-        self.restore_dest_entry = Gtk.Entry(hexpand=True, valign=Gtk.Align.CENTER)
-        self.restore_dest_entry.set_text(os.path.expanduser("~/carryover-backup"))
-        restore_loc_row.add_suffix(self.restore_dest_entry)
-
-        browse_restore_btn = Gtk.Button(icon_name="folder-open-symbolic", valign=Gtk.Align.CENTER)
-        browse_restore_btn.set_tooltip_text("Browse USB Drive or Local Backup...")
-        browse_restore_btn.connect("clicked", self.on_browse_restore_dest)
-        restore_loc_row.add_suffix(browse_restore_btn)
-        repo_group.add(restore_loc_row)
-
-        self.restore_snap_entry = Adw.EntryRow(title="Snapshot Identifier")
-        self.restore_snap_entry.set_text("latest")
-        self.restore_pass_entry = Adw.PasswordEntryRow(title="Decryption Passphrase")
-
-        repo_group.add(self.restore_snap_entry)
-        repo_group.add(self.restore_pass_entry)
-        page.add(repo_group)
-
-        # Placement & DevOps Restore Options
-        policy_group = Adw.PreferencesGroup(title="Placement, Conflict &amp; DevOps Options")
-        self.path_mode_combo = Adw.ComboRow(title="Path Placement Mode")
-        self.path_mode_combo.set_model(Gtk.StringList.new([
-            "Home-Relative (Adapt Username)",
-            "Exact System Path",
-            "Ask on Conflict"
-        ]))
-        policy_group.add(self.path_mode_combo)
-
-        self.conflict_policy_combo = Adw.ComboRow(title="Conflict Policy")
-        self.conflict_policy_combo.set_model(Gtk.StringList.new([
-            "Backup &amp; Replace (~/.carryover-old)",
-            "Merge with Markers (.bashrc/.zshrc)",
-            "Skip Existing",
-            "Overwrite"
-        ]))
-        policy_group.add(self.conflict_policy_combo)
-
-        self.sw_use_ansible = Adw.SwitchRow(
-            title="Use Ansible Playbook for Restore",
-            subtitle="Idempotent package install, dotfile merge, and project rebuilds",
-            active=True
-        )
-        policy_group.add(self.sw_use_ansible)
-        page.add(policy_group)
-
-        # Trigger auto discovery for restore
-        GLib.idle_add(self.scan_restore_sources)
-
-        policy_group = Adw.PreferencesGroup(title="Conflict Strategy &amp; Scope")
-        self.conflict_combo = Adw.ComboRow(title="Conflict Resolution Policy")
-        model = Gtk.StringList.new(["keep_both (create timestamped safety copy)", "overwrite", "skip (preserve existing files)"])
-        self.conflict_combo.set_model(model)
-        self.restore_plan_only_sw = Adw.SwitchRow(title="Plan Only (Dry Run)", subtitle="Simulate extraction, package resolution, and file placement", active=True)
-
-        policy_group.add(self.conflict_combo)
-        policy_group.add(self.restore_plan_only_sw)
-        page.add(policy_group)
-
-        action_group = Adw.PreferencesGroup()
-        self.restore_btn = Gtk.Button(label="Run Restore Pipeline", margin_top=8, margin_bottom=8)
-        self.restore_btn.add_css_class("suggested-action")
-        self.restore_btn.add_css_class("pill")
-        self.restore_btn.connect("clicked", self.on_start_restore)
-        action_group.add(self.restore_btn)
-
-        self.restore_status_lbl = Gtk.Label(label="", xalign=0)
-        self.restore_status_lbl.set_wrap(True)
-        self.restore_status_lbl.add_css_class("caption")
-        action_group.add(self.restore_status_lbl)
-
-        page.add(action_group)
-
+    # ── RESTORE LOGIC ─────────────────────────────────────
     def scan_restore_sources(self):
-        """Discover existing backups in background without blocking dropdowns or UI."""
         def bg_discover():
             sources = [("Manual Entry / Custom Location", os.path.expanduser("~/carryover-backup"))]
             try:
-                res = subprocess.run([self.carryover_bin, "discover", "--json"], capture_output=True, text=True, timeout=5)
+                res = subprocess.run([self.carryover_bin, "discover", "--json"],
+                                     capture_output=True, text=True, timeout=5)
                 if res.returncode == 0 and res.stdout.strip():
                     items = json.loads(res.stdout)
                     for item in items:
@@ -1049,8 +1912,6 @@ class CarryoverWindow(Adw.ApplicationWindow):
                         sources.append((label, item.get('location', '')))
             except Exception:
                 pass
-
-            # Also add cloud option
             sources.append(("[CLOUD] Google Drive (rclone:gdrive:carryover-backup)", "rclone:gdrive:carryover-backup"))
 
             def apply_model():
@@ -1085,11 +1946,9 @@ class CarryoverWindow(Adw.ApplicationWindow):
         plan_only = self.restore_plan_only_sw.get_active()
         policy_idx = self.conflict_combo.get_selected()
         policy = ["keep_both", "overwrite", "skip"][policy_idx]
-
         if not password:
             self.restore_status_lbl.set_text("Error: Passphrase required to decrypt snapshot.")
             return
-
         self.restore_btn.set_sensitive(False)
         self.restore_status_lbl.set_text("Restoring system snapshot...")
 
@@ -1100,7 +1959,6 @@ class CarryoverWindow(Adw.ApplicationWindow):
             env = os.environ.copy()
             env["RESTIC_PASSWORD"] = password
             env["CARRYOVER_USE_ANSIBLE"] = "1" if self.sw_use_ansible.get_active() else "0"
-
             try:
                 proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
                 stdout, stderr = proc.communicate()
@@ -1117,65 +1975,9 @@ class CarryoverWindow(Adw.ApplicationWindow):
             self.restore_status_lbl.set_text(msg)
         else:
             raw_err = (stderr.strip() + "\n" + stdout.strip()).strip() or "Execution finished"
-            friendly_err = format_friendly_error(raw_err, is_restore=True)
-            self.restore_status_lbl.set_text(f"Notice: {friendly_err}")
+            self.restore_status_lbl.set_text(f"Notice: {format_friendly_error(raw_err, is_restore=True)}")
 
-    # ---------------------------------------------------------
-    # TAB 3: MAPPER
-    # ---------------------------------------------------------
-    def setup_mapper_page(self):
-        page = Adw.PreferencesPage()
-        self.view_stack.add_titled_with_icon(page, "mapper", "Mapper", "emblem-synchronizing-symbolic")
-
-        # Visual Hero Banner
-        hero_group = Adw.PreferencesGroup()
-        hero_banner = create_page_hero(
-            "mapper",
-            "CROSS-DISTRIBUTION ENGINE",
-            "Intelligent Package Translation",
-            "Map native system packages between Debian/Ubuntu (apt), Arch (pacman), Fedora (dnf), and openSUSE (zypper).",
-            "hero-accent-orange"
-        )
-        hero_group.add(hero_banner)
-        page.add(hero_group)
-
-        group = Adw.PreferencesGroup(title="Cross-Distribution Package Translation")
-        self.pkg_input = Adw.EntryRow(title="Package Name")
-        self.pkg_input.set_text("build-essential")
-
-        self.from_pm_combo = Adw.ComboRow(title="Source Package Manager")
-        self.from_pm_combo.set_model(Gtk.StringList.new(["apt (Debian/Ubuntu)", "pacman (Arch)", "dnf (Fedora)", "zypper (openSUSE)"]))
-        self.from_pm_combo.set_selected(0)
-
-        self.to_pm_combo = Adw.ComboRow(title="Target Package Manager")
-        self.to_pm_combo.set_model(Gtk.StringList.new(["pacman (Arch)", "dnf (Fedora)", "apt (Debian/Ubuntu)", "zypper (openSUSE)"]))
-        self.to_pm_combo.set_selected(0)
-
-        group.add(self.pkg_input)
-        group.add(self.from_pm_combo)
-        group.add(self.to_pm_combo)
-
-        btn_translate = Gtk.Button(label="Translate Package", margin_top=8)
-        btn_translate.add_css_class("suggested-action")
-        btn_translate.connect("clicked", self.on_translate_package)
-        group.add(btn_translate)
-
-        self.mapper_result_row = Adw.ActionRow(title="Resolution", subtitle="Press Translate to resolve mapping.")
-        group.add(self.mapper_result_row)
-
-        page.add(group)
-
-        # Quick Test Candidates
-        quick_group = Adw.PreferencesGroup(title="Quick Candidates")
-        box = Gtk.FlowBox(margin_top=4, margin_bottom=4, selection_mode=Gtk.SelectionMode.NONE)
-        candidates = ["build-essential", "git", "neovim", "ripgrep", "libssl-dev", "python3-pip", "docker.io", "curl"]
-        for c in candidates:
-            btn = Gtk.Button(label=c)
-            btn.connect("clicked", lambda _, name=c: self.set_and_translate_pkg(name))
-            box.append(btn)
-        quick_group.add(box)
-        page.add(quick_group)
-
+    # ── MAPPER LOGIC ──────────────────────────────────────
     def set_and_translate_pkg(self, name):
         self.pkg_input.set_text(name)
         self.on_translate_package(None)
@@ -1184,13 +1986,13 @@ class CarryoverWindow(Adw.ApplicationWindow):
         pkg = self.pkg_input.get_text().strip()
         from_pm = ["apt", "pacman", "dnf", "zypper"][self.from_pm_combo.get_selected()]
         to_pm = ["pacman", "dnf", "apt", "zypper"][self.to_pm_combo.get_selected()]
-
         self.mapper_result_row.set_title("Translating package...")
         self.mapper_result_row.set_subtitle(f"Mapping '{pkg}' from {from_pm} to {to_pm}...")
 
         def bg_map():
             try:
-                res = subprocess.run([self.carryover_bin, "map", pkg, "--from", from_pm, "--to", to_pm, "--json"], capture_output=True, text=True)
+                res = subprocess.run([self.carryover_bin, "map", pkg, "--from", from_pm, "--to", to_pm, "--json"],
+                                     capture_output=True, text=True)
                 if res.returncode == 0:
                     data = json.loads(res.stdout)
                     target = data.get("target_name", pkg)
@@ -1206,278 +2008,134 @@ class CarryoverWindow(Adw.ApplicationWindow):
 
         threading.Thread(target=bg_map, daemon=True).start()
 
-    # ---------------------------------------------------------
-    # TAB 4: DOCTOR
-    # ---------------------------------------------------------
-    def setup_doctor_page(self):
-        page = Adw.PreferencesPage()
-        self.view_stack.add_titled_with_icon(page, "doctor", "Doctor", "preferences-system-details-symbolic")
-
-        # Visual Hero Banner
-        hero_group = Adw.PreferencesGroup()
-        hero_banner = create_page_hero(
-            "doctor",
-            "PREFLIGHT SYSTEM AUDIT",
-            "Environment Diagnostics & Readiness",
-            "Ensure restic engine status, elevated permissions, adequate disk space, and SSH key integrity before migration.",
-            "hero-accent-cyan"
-        )
-        hero_group.add(hero_banner)
-        page.add(hero_group)
-
-        self.doctor_group = Adw.PreferencesGroup(title="System Diagnostics Checklist")
-        page.add(self.doctor_group)
-
-        btn_run = Gtk.Button(label="Run System Diagnostics", margin_top=4, margin_bottom=8)
-        btn_run.add_css_class("suggested-action")
-        btn_run.connect("clicked", self.on_run_doctor)
-        self.doctor_group.add(btn_run)
-
-        self.doctor_rows = []
-        GLib.idle_add(self.on_run_doctor, None)
-
+    # ── DOCTOR LOGIC ──────────────────────────────────────
     def on_run_doctor(self, _):
         for r in self.doctor_rows:
             self.doctor_group.remove(r)
         self.doctor_rows.clear()
-
-        loading_row = Adw.ActionRow(title="Running Preflight Health Audit...", subtitle="Verifying restic, privileges, disk space, and SSH keys...")
+        loading_row = Adw.ActionRow(title="Running Preflight Health Audit...",
+                                    subtitle="Verifying restic, privileges, disk space, and SSH keys...")
         self.doctor_group.add(loading_row)
         self.doctor_rows.append(loading_row)
+        threading.Thread(target=self._run_doctor_bg, daemon=True).start()
 
-        def bg_doctor():
-            try:
-                res = subprocess.run([self.carryover_bin, "doctor", "--json"], capture_output=True, text=True, timeout=8)
-                rows_to_add = []
-                if res.returncode == 0 or res.stdout:
-                    data = json.loads(res.stdout)
-                    checks = data.get("checks", [])
-                    for chk in checks:
-                        status = chk.get("status", "pass")
-                        icon = "✓ " if status == "pass" else "! "
-                        row = Adw.ActionRow(
-                            title=f"{icon}{chk.get('name', '').replace('_', ' ').title()}",
-                            subtitle=f"{chk.get('message', '')} {chk.get('details', '')}"
-                        )
-                        rows_to_add.append(row)
-                else:
-                    rows_to_add.append(Adw.ActionRow(title="Diagnostic error", subtitle=res.stderr.strip() or "Failed to run doctor"))
-            except Exception as e:
-                rows_to_add = [Adw.ActionRow(title="Diagnostic error", subtitle=str(e))]
+    def _run_doctor_bg(self):
+        rows_to_add = []
+        readiness_data = []
+        try:
+            res = subprocess.run([self.carryover_bin, "doctor", "--json"],
+                                 capture_output=True, text=True, timeout=8)
+            if res.returncode == 0 or res.stdout:
+                data = json.loads(res.stdout)
+                checks = data.get("checks", [])
+                for chk in checks:
+                    status = chk.get("status", "pass")
+                    icon = "✓ " if status == "pass" else "⚠ "
+                    name = chk.get('name', '').replace('_', ' ').title()
+                    row = Adw.ActionRow(
+                        title=f"{icon}{name}",
+                        subtitle=f"{chk.get('message', '')} {chk.get('details', '')}"
+                    )
+                    rows_to_add.append(row)
+                    readiness_data.append((name, status == "pass"))
+            else:
+                rows_to_add.append(Adw.ActionRow(title="Diagnostic error",
+                                                  subtitle=res.stderr.strip() or "Failed to run doctor"))
+        except Exception as e:
+            rows_to_add = [Adw.ActionRow(title="Diagnostic error", subtitle=str(e))]
 
-            def update_ui():
-                for r in self.doctor_rows:
-                    self.doctor_group.remove(r)
-                self.doctor_rows.clear()
-                for r in rows_to_add:
-                    self.doctor_group.add(r)
-                    self.doctor_rows.append(r)
-            GLib.idle_add(update_ui)
+        def update_ui():
+            for r in self.doctor_rows:
+                self.doctor_group.remove(r)
+            self.doctor_rows.clear()
+            for r in rows_to_add:
+                self.doctor_group.add(r)
+                self.doctor_rows.append(r)
+            # Update home readiness panel
+            self._update_readiness_panel(readiness_data)
 
-        threading.Thread(target=bg_doctor, daemon=True).start()
+        GLib.idle_add(update_ui)
 
-    # ---------------------------------------------------------
-    # TAB 5: SETTINGS & EXPORT
-    # ---------------------------------------------------------
-    def setup_settings_page(self):
-        page = Adw.PreferencesPage()
-        self.view_stack.add_titled_with_icon(page, "settings", "Settings", "emblem-system-symbolic")
+    def _update_readiness_panel(self, checks):
+        """Refresh the System Readiness card on the home page."""
+        if not hasattr(self, '_readiness_items_box'):
+            return
+        for child in list(self._readiness_items_box):
+            self._readiness_items_box.remove(child)
+        for name, ok in checks[:6]:  # show up to 6 items
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            dot = Gtk.Label(label="✓" if ok else "!")
+            dot.set_opacity(0.9 if ok else 1.0)
+            if ok:
+                dot.add_css_class("success")
+            else:
+                dot.add_css_class("warning")
+            lbl = Gtk.Label(label=name, xalign=0)
+            lbl.add_css_class("readiness-item-label")
+            row.append(dot)
+            row.append(lbl)
+            self._readiness_items_box.append(row)
 
-        # Visual Hero Banner
-        hero_group = Adw.PreferencesGroup()
-        hero_banner = create_page_hero(
-            "settings",
-            "PREFERENCES & AUTOMATION",
-            "Rules, Exclusions & Ansible Export",
-            "Configure backup exclusion filters, export reproducible provisioning playbooks, or replay the onboarding guide.",
-            "hero-accent-purple"
-        )
-        hero_group.add(hero_banner)
-        page.add(hero_group)
-
-        prefs_group = Adw.PreferencesGroup(title="Migration Exclusions")
-        row_excludes = Adw.EntryRow(title="Global Skip Patterns")
-        row_excludes.set_text("node_modules, .gradle, build, dist, target, venv, .venv, __pycache__, .cache")
-        prefs_group.add(row_excludes)
-        page.add(prefs_group)
-
-        export_group = Adw.PreferencesGroup(title="Headless Automation (Ansible)")
-        export_row = Adw.ActionRow(
-            title="Export Ansible Playbook",
-            subtitle="Generate an idempotent playbook.yml to provision new systems headlessly."
-        )
-        btn_export = Gtk.Button(label="Export Playbook", valign=Gtk.Align.CENTER)
-        btn_export.connect("clicked", self.on_export_ansible)
-        export_row.add_suffix(btn_export)
-        export_group.add(export_row)
-        page.add(export_group)
-
-        # Onboarding Guide row in settings
-        guide_group = Adw.PreferencesGroup(title="Application Guide &amp; Tour")
-        guide_row = Adw.ActionRow(
-            title="App Onboarding &amp; Overview",
-            subtitle="View the 3-step visual guide on backup, cloud integration, and restore."
-        )
-        btn_guide = Gtk.Button(label="Open Guide", valign=Gtk.Align.CENTER)
-        btn_guide.connect("clicked", lambda _: self.show_onboarding(force=True))
-        guide_row.add_suffix(btn_guide)
-        guide_group.add(guide_row)
-        page.add(guide_group)
-
-    def check_first_run_onboarding(self):
-        flag_path = os.path.expanduser("~/.config/carryover/.onboarding_done")
-        if not os.path.exists(flag_path):
-            self.show_onboarding(force=False)
-
-    def show_onboarding(self, force=False):
-        flag_path = os.path.expanduser("~/.config/carryover/.onboarding_done")
-        dialog = Adw.Window(transient_for=self, modal=True, title="Welcome to Carryover")
-        dialog.set_default_size(530, 590)
-        dialog.set_resizable(False)
-
-        provider = Gtk.CssProvider()
-        provider.load_from_data(b"""
-            .onboarding-title { font-size: 21px; font-weight: 800; margin-top: 8px; margin-bottom: 4px; }
-            .onboarding-desc { font-size: 13.5px; line-height: 1.4; color: alpha(@window_fg_color, 0.72); margin-bottom: 12px; }
-            .onboarding-badge { padding: 4px 10px; border-radius: 9999px; background: alpha(@accent_color, 0.15); color: @accent_color; font-weight: 600; font-size: 11px; }
-            .onboarding-card { background: alpha(@card_bg_color, 0.65); border: 1px solid alpha(@window_fg_color, 0.08); border-radius: 12px; padding: 14px; }
-        """)
-        Gtk.StyleContext.add_provider_for_display(dialog.get_display(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-
-        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-
-        header = Adw.HeaderBar()
-        header.set_show_title(False)
-        btn_skip = Gtk.Button(label="Skip")
-        btn_skip.add_css_class("flat")
-        def close_tour(_):
-            try:
-                os.makedirs(os.path.dirname(flag_path), exist_ok=True)
-                with open(flag_path, "w") as f:
-                    f.write("1\n")
-            except Exception:
-                pass
-            dialog.close()
-
-        btn_skip.connect("clicked", close_tour)
-        header.pack_end(btn_skip)
-        main_box.append(header)
-
-        carousel = Adw.Carousel(hexpand=True, vexpand=True)
-        carousel.set_allow_mouse_drag(True)
-        carousel.set_allow_scroll_wheel(True)
-
-        screens = [
-            (
-                "system-software-install-symbolic",
-                "1 of 3 · Overview",
-                "Seamless Linux Migration & Backup",
-                "Carryover makes backing up your workstation or migrating between Linux distributions instant, safe, and stress-free.",
-                [
-                    ("drive-harddisk-symbolic", "Military-Grade Encryption", "Built on restic AES-256 deduplicated, tamper-proof snapshots."),
-                    ("emblem-synchronizing-symbolic", "Local & Cloud Flexibility", "Backup to USB flash drives, local directories, or Google Drive via rclone.")
-                ]
-            ),
-            (
-                "folder-saved-search-symbolic",
-                "2 of 3 · Selection",
-                "Smart Discovery & Targeted Backup",
-                "Select what matters in seconds. Intelligent scanner suggests dotfiles, developer setups, and workspaces.",
-                [
-                    ("preferences-system-symbolic", "Crucial Configurations", "One-click selection for .bashrc, .zshrc, .ssh keys, and desktop .config files."),
-                    ("cloud-symbolic", "Google Drive Cloud Sync", "Connect Google Drive with one click and back up directly without manual mounting.")
-                ]
-            ),
-            (
-                "view-refresh-symbolic",
-                "3 of 3 · Restoration",
-                "One-Click Cross-Distro Restore",
-                "Switch distributions without breaking a sweat with built-in package translation and DevOps automation.",
-                [
-                    ("emblem-ok-symbolic", "Cross-Distro Package Mapping", "Intelligently translates packages between apt, pacman, dnf, and zypper."),
-                    ("application-x-executable-symbolic", "Ansible Automation & Dry-Run", "Preview exact restore changes or export an idempotent Ansible playbook.")
-                ]
+    def _refresh_snapshots_panel(self):
+        """Try to list recent restic snapshots and display them on the home page."""
+        dest = self.backup_dest_entry.get_text().strip() if hasattr(self, 'backup_dest_entry') else ""
+        if not dest:
+            return
+        try:
+            env = os.environ.copy()
+            pw = self.backup_pass_entry.get_text() if hasattr(self, 'backup_pass_entry') else ""
+            if pw:
+                env["RESTIC_PASSWORD"] = pw
+            res = subprocess.run(
+                ["restic", "-r", dest, "snapshots", "--json", "--last", "3"],
+                capture_output=True, text=True, env=env, timeout=15
             )
-        ]
+            if res.returncode == 0:
+                snaps = json.loads(res.stdout)
+                GLib.idle_add(self._show_snapshots_in_panel, snaps)
+        except Exception:
+            pass
 
-        for badge, step_tag, title, desc, features in screens:
-            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_start=28, margin_end=28, margin_top=4, margin_bottom=8)
+    def _show_snapshots_in_panel(self, snaps):
+        if not hasattr(self, '_snapshots_box'):
+            return
+        for child in list(self._snapshots_box):
+            self._snapshots_box.remove(child)
+        if not snaps:
+            no_snap = Gtk.Label(label="No snapshots found.", xalign=0)
+            no_snap.add_css_class("caption")
+            self._snapshots_box.append(no_snap)
+            return
+        for snap in reversed(snaps[-3:]):
+            snap_id = snap.get("short_id", snap.get("id", "?")[:8])
+            hostname = snap.get("hostname", "unknown")
+            ts = snap.get("time", "")[:10]
+            size_b = snap.get("summary", {}).get("total_bytes_processed", 0)
+            size_str = self._format_size(size_b) if size_b else "—"
 
-            badge_box = Gtk.Box(halign=Gtk.Align.CENTER)
-            b_lbl = Gtk.Label(label=step_tag)
-            b_lbl.add_css_class("onboarding-badge")
-            badge_box.append(b_lbl)
-            page.append(badge_box)
+            row_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            icon = Gtk.Image(icon_name="drive-harddisk-symbolic", pixel_size=18)
+            icon.set_opacity(0.5)
+            text_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
+            name_lbl = Gtk.Label(label=f"{hostname}-{snap_id}", xalign=0)
+            name_lbl.add_css_class("snapshot-name")
+            meta_lbl = Gtk.Label(label=f"{size_str} · {ts}", xalign=0)
+            meta_lbl.add_css_class("snapshot-meta")
+            text_col.append(name_lbl)
+            text_col.append(meta_lbl)
+            row_box.append(icon)
+            row_box.append(text_col)
+            sep = Gtk.Separator()
+            sep.set_margin_top(6)
+            sep.set_margin_bottom(2)
+            self._snapshots_box.append(row_box)
+            self._snapshots_box.append(sep)
 
-            icon = Gtk.Image(icon_name=badge, pixel_size=50, margin_top=6)
-            icon.add_css_class("accent")
-            page.append(icon)
-
-            lbl_t = Gtk.Label(label=title, wrap=True, justify=Gtk.Justification.CENTER)
-            lbl_t.add_css_class("onboarding-title")
-            page.append(lbl_t)
-
-            lbl_d = Gtk.Label(label=desc, wrap=True, justify=Gtk.Justification.CENTER)
-            lbl_d.add_css_class("onboarding-desc")
-            page.append(lbl_d)
-
-            card_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-            card_box.add_css_class("onboarding-card")
-            for f_icon, f_head, f_sub in features:
-                f_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-                img = Gtk.Image(icon_name=f_icon, pixel_size=22)
-                img.add_css_class("accent")
-                f_row.append(img)
-                text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-                h = Gtk.Label(label=f_head, xalign=0)
-                h.add_css_class("heading")
-                s = Gtk.Label(label=f_sub, xalign=0, wrap=True)
-                s.add_css_class("caption")
-                text_box.append(h)
-                text_box.append(s)
-                f_row.append(text_box)
-                card_box.append(f_row)
-            page.append(card_box)
-
-            carousel.append(page)
-
-        main_box.append(carousel)
-
-        bottom_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_start=28, margin_end=28, margin_bottom=22, margin_top=8)
-        dots = Adw.CarouselIndicatorDots(carousel=carousel, halign=Gtk.Align.CENTER)
-        bottom_box.append(dots)
-
-        btn_action = Gtk.Button(label="Next", halign=Gtk.Align.FILL)
-        btn_action.add_css_class("suggested-action")
-        btn_action.add_css_class("pill")
-
-        def on_page_changed(c, _):
-            idx = int(round(c.get_position()))
-            if idx >= 2:
-                btn_action.set_label("Get Started")
-            else:
-                btn_action.set_label("Next")
-
-        carousel.connect("page-changed", on_page_changed)
-
-        def on_action_clicked(_):
-            idx = int(round(carousel.get_position()))
-            if idx < 2:
-                carousel.scroll_to(carousel.get_nth_page(idx + 1), True)
-            else:
-                close_tour(None)
-
-        btn_action.connect("clicked", on_action_clicked)
-        bottom_box.append(btn_action)
-        main_box.append(bottom_box)
-
-        dialog.set_content(main_box)
-        dialog.present()
-
+    # ── SETTINGS LOGIC ───────────────────────────────────
     def on_export_ansible(self, _):
         out_path = os.path.expanduser("~/carryover-playbook.yml")
         try:
-            res = subprocess.run([self.carryover_bin, "export", "--out", out_path], capture_output=True, text=True)
+            subprocess.run([self.carryover_bin, "export", "--out", out_path], capture_output=True, text=True)
             toast = Adw.Toast.new(f"Exported playbook to {out_path}")
             self.add_toast(toast)
         except Exception as e:
@@ -1485,6 +2143,9 @@ class CarryoverWindow(Adw.ApplicationWindow):
             self.add_toast(toast)
 
 
+# ════════════════════════════════════════════════════════════
+#  APPLICATION ENTRY
+# ════════════════════════════════════════════════════════════
 class CarryoverApp(Adw.Application):
     def __init__(self):
         super().__init__(
