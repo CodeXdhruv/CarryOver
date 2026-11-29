@@ -14,6 +14,29 @@ import threading
 from pathlib import Path
 
 import cairo
+import platform
+
+
+def get_fast_system_info():
+    """Detect OS and user info instantly without running a full filesystem scan."""
+    distro = "Linux"
+    version = ""
+    if os.path.exists("/etc/os-release"):
+        try:
+            with open("/etc/os-release") as f:
+                for line in f:
+                    if line.startswith("NAME="):
+                        distro = line.split("=", 1)[1].strip("\"'\n")
+                    elif line.startswith("VERSION_ID="):
+                        version = line.split("=", 1)[1].strip("\"'\n")
+        except Exception:
+            pass
+    pm = "apt" if shutil.which("apt-get") else ("dnf" if shutil.which("dnf") else ("pacman" if shutil.which("pacman") else "pm"))
+    arch = platform.machine()
+    user = os.environ.get("USER", "user")
+    ver_str = f" {version}" if version else ""
+    return f"{distro}{ver_str} ({arch}) · User: {user} · PM: {pm}"
+
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
@@ -641,21 +664,26 @@ class CarryoverWindow(Adw.ApplicationWindow):
         dialog.select_folder(self, None, on_open_folder)
 
     def query_host_info(self):
-        try:
-            res = subprocess.run([self.carryover_bin, "scan", "--json"], capture_output=True, text=True, timeout=5)
-            if res.stdout:
-                for line in res.stdout.strip().splitlines():
-                    try:
-                        data = json.loads(line)
-                        if "backup_meta" in data:
-                            src = data["backup_meta"]["source"]
-                            self.host_row.set_subtitle(f"{src.get('os_id', 'Linux').capitalize()} {src.get('os_version', '')} ({src.get('arch', '')}) · User: {src.get('username', '')} · PM: {src.get('package_manager', '')}")
-                            return
-                    except Exception:
-                        pass
-        except Exception:
-            pass
-        self.host_row.set_subtitle(f"Linux {os.uname().machine} · User: {os.environ.get('USER', 'user')}")
+        # Instantly show system environment without blocking UI
+        self.host_row.set_subtitle(get_fast_system_info())
+
+        def bg_audit():
+            try:
+                res = subprocess.run([self.carryover_bin, "scan", "--json"], capture_output=True, text=True, timeout=5)
+                if res.stdout:
+                    for line in res.stdout.strip().splitlines():
+                        try:
+                            data = json.loads(line)
+                            if "backup_meta" in data:
+                                src = data["backup_meta"]["source"]
+                                sub = f"{src.get('os_id', 'Linux').capitalize()} {src.get('os_version', '')} ({src.get('arch', '')}) · User: {src.get('username', '')} · PM: {src.get('package_manager', '')}"
+                                GLib.idle_add(self.host_row.set_subtitle, sub)
+                                return
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+        threading.Thread(target=bg_audit, daemon=True).start()
 
     def on_start_backup(self, _):
         dest = self.backup_dest_entry.get_text().strip()
@@ -810,24 +838,29 @@ class CarryoverWindow(Adw.ApplicationWindow):
         page.add(action_group)
 
     def scan_restore_sources(self):
-        """Discover existing backups via carryover discover command."""
-        sources = [("Manual Entry / Custom Location", os.path.expanduser("~/carryover-backup"))]
-        try:
-            res = subprocess.run([self.carryover_bin, "discover", "--json"], capture_output=True, text=True, timeout=5)
-            if res.returncode == 0 and res.stdout.strip():
-                items = json.loads(res.stdout)
-                for item in items:
-                    label = f"[{item.get('type', 'local').upper()}] {item.get('label', 'Backup')} ({item.get('location', '')})"
-                    sources.append((label, item.get('location', '')))
-        except Exception:
-            pass
+        """Discover existing backups in background without blocking dropdowns or UI."""
+        def bg_discover():
+            sources = [("Manual Entry / Custom Location", os.path.expanduser("~/carryover-backup"))]
+            try:
+                res = subprocess.run([self.carryover_bin, "discover", "--json"], capture_output=True, text=True, timeout=5)
+                if res.returncode == 0 and res.stdout.strip():
+                    items = json.loads(res.stdout)
+                    for item in items:
+                        label = f"[{item.get('type', 'local').upper()}] {item.get('label', 'Backup')} ({item.get('location', '')})"
+                        sources.append((label, item.get('location', '')))
+            except Exception:
+                pass
 
-        # Also add cloud option
-        sources.append(("[CLOUD] Google Drive (rclone:gdrive:carryover-backup)", "rclone:gdrive:carryover-backup"))
+            # Also add cloud option
+            sources.append(("[CLOUD] Google Drive (rclone:gdrive:carryover-backup)", "rclone:gdrive:carryover-backup"))
 
-        self.discovered_restore_sources = sources
-        model = Gtk.StringList.new([lbl for lbl, _ in sources])
-        self.restore_source_combo.set_model(model)
+            def apply_model():
+                self.discovered_restore_sources = sources
+                model = Gtk.StringList.new([lbl for lbl, _ in sources])
+                self.restore_source_combo.set_model(model)
+            GLib.idle_add(apply_model)
+
+        threading.Thread(target=bg_discover, daemon=True).start()
 
     def on_restore_source_selected(self, combo, _):
         idx = combo.get_selected()
@@ -941,20 +974,26 @@ class CarryoverWindow(Adw.ApplicationWindow):
         from_pm = ["apt", "pacman", "dnf", "zypper"][self.from_pm_combo.get_selected()]
         to_pm = ["pacman", "dnf", "apt", "zypper"][self.to_pm_combo.get_selected()]
 
-        try:
-            res = subprocess.run([self.carryover_bin, "map", pkg, "--from", from_pm, "--to", to_pm, "--json"], capture_output=True, text=True)
-            if res.returncode == 0:
-                data = json.loads(res.stdout)
-                target = data.get("target_name", pkg)
-                conf = data.get("confidence", "heuristic")
-                reason = data.get("reason", "")
-                self.mapper_result_row.set_title(f"{pkg}  ➔  {target}")
-                self.mapper_result_row.set_subtitle(f"Confidence: {conf.upper()} · Reason: {reason}")
-            else:
-                self.mapper_result_row.set_title("Mapping unresolved")
-                self.mapper_result_row.set_subtitle(res.stderr.strip() or "Not found")
-        except Exception as e:
-            self.mapper_result_row.set_subtitle(str(e))
+        self.mapper_result_row.set_title("Translating package...")
+        self.mapper_result_row.set_subtitle(f"Mapping '{pkg}' from {from_pm} to {to_pm}...")
+
+        def bg_map():
+            try:
+                res = subprocess.run([self.carryover_bin, "map", pkg, "--from", from_pm, "--to", to_pm, "--json"], capture_output=True, text=True)
+                if res.returncode == 0:
+                    data = json.loads(res.stdout)
+                    target = data.get("target_name", pkg)
+                    conf = data.get("confidence", "heuristic")
+                    reason = data.get("reason", "")
+                    GLib.idle_add(self.mapper_result_row.set_title, f"{pkg}  ➔  {target}")
+                    GLib.idle_add(self.mapper_result_row.set_subtitle, f"Confidence: {conf.upper()} · Reason: {reason}")
+                else:
+                    GLib.idle_add(self.mapper_result_row.set_title, "Mapping unresolved")
+                    GLib.idle_add(self.mapper_result_row.set_subtitle, res.stderr.strip() or "Not found")
+            except Exception as e:
+                GLib.idle_add(self.mapper_result_row.set_subtitle, str(e))
+
+        threading.Thread(target=bg_map, daemon=True).start()
 
     # ---------------------------------------------------------
     # TAB 4: DOCTOR
@@ -979,25 +1018,40 @@ class CarryoverWindow(Adw.ApplicationWindow):
             self.doctor_group.remove(r)
         self.doctor_rows.clear()
 
-        try:
-            res = subprocess.run([self.carryover_bin, "doctor", "--json"], capture_output=True, text=True, timeout=8)
-            if res.returncode == 0 or res.stdout:
-                data = json.loads(res.stdout)
-                checks = data.get("checks", [])
-                for chk in checks:
-                    status = chk.get("status", "pass")
-                    icon = "✓ " if status == "pass" else "! "
-                    row = Adw.ActionRow(
-                        title=f"{icon}{chk.get('name', '').replace('_', ' ').title()}",
-                        subtitle=f"{chk.get('message', '')} {chk.get('details', '')}"
-                    )
-                    self.doctor_group.add(row)
-                    self.doctor_rows.append(row)
-                return
-        except Exception as e:
-            err_row = Adw.ActionRow(title="Diagnostic error", subtitle=str(e))
-            self.doctor_group.add(err_row)
-            self.doctor_rows.append(err_row)
+        loading_row = Adw.ActionRow(title="Running Preflight Health Audit...", subtitle="Verifying restic, privileges, disk space, and SSH keys...")
+        self.doctor_group.add(loading_row)
+        self.doctor_rows.append(loading_row)
+
+        def bg_doctor():
+            try:
+                res = subprocess.run([self.carryover_bin, "doctor", "--json"], capture_output=True, text=True, timeout=8)
+                rows_to_add = []
+                if res.returncode == 0 or res.stdout:
+                    data = json.loads(res.stdout)
+                    checks = data.get("checks", [])
+                    for chk in checks:
+                        status = chk.get("status", "pass")
+                        icon = "✓ " if status == "pass" else "! "
+                        row = Adw.ActionRow(
+                            title=f"{icon}{chk.get('name', '').replace('_', ' ').title()}",
+                            subtitle=f"{chk.get('message', '')} {chk.get('details', '')}"
+                        )
+                        rows_to_add.append(row)
+                else:
+                    rows_to_add.append(Adw.ActionRow(title="Diagnostic error", subtitle=res.stderr.strip() or "Failed to run doctor"))
+            except Exception as e:
+                rows_to_add = [Adw.ActionRow(title="Diagnostic error", subtitle=str(e))]
+
+            def update_ui():
+                for r in self.doctor_rows:
+                    self.doctor_group.remove(r)
+                self.doctor_rows.clear()
+                for r in rows_to_add:
+                    self.doctor_group.add(r)
+                    self.doctor_rows.append(r)
+            GLib.idle_add(update_ui)
+
+        threading.Thread(target=bg_doctor, daemon=True).start()
 
     # ---------------------------------------------------------
     # TAB 5: SETTINGS & EXPORT
