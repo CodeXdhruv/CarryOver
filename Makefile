@@ -1,6 +1,6 @@
 .PHONY: all build test lint lab test-matrix package clean
 
-GO ?= $(shell which go 2>/dev/null || echo /home/dhruv/.local/go/bin/go)
+GO ?= $(shell which go 2>/dev/null || which /home/anshu/.local/go/bin/go 2>/dev/null || echo go)
 BIN_DIR := bin
 BINARY := $(BIN_DIR)/carryover
 
@@ -10,7 +10,7 @@ build: build-engine
 
 build-engine:
 	@mkdir -p $(BIN_DIR)
-	cd engine && $(GO) build -o ../$(BINARY) ./cmd/carryover
+	cd engine && $(GO) build -ldflags="-s -w" -trimpath -o ../$(BINARY) ./cmd/carryover
 	cp packaging/carryover-gui $(BIN_DIR)/carryover-gui
 	chmod 755 $(BIN_DIR)/carryover-gui
 
