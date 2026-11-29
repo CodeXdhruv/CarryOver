@@ -39,3 +39,7 @@ __pycache__/
 *.tfstate
 *.tfstate.*
 .terraform.tfstate.lock.info
+
+# Packaging build staging
+packaging/deb/usr/bin/
+packaging/deb/usr/share/carryover/
