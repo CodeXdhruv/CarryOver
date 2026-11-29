@@ -137,6 +137,9 @@ class CarryoverWindow(Adw.ApplicationWindow):
 
         main_box.append(self.view_stack)
 
+        # Auto-display onboarding on first run
+        GLib.idle_add(self.check_first_run_onboarding)
+
     # ---------------------------------------------------------
     # TAB 1: BACKUP
     # ---------------------------------------------------------
@@ -1076,6 +1079,168 @@ class CarryoverWindow(Adw.ApplicationWindow):
         export_row.add_suffix(btn_export)
         export_group.add(export_row)
         page.add(export_group)
+
+        # Onboarding Guide row in settings
+        guide_group = Adw.PreferencesGroup(title="Application Guide &amp; Tour")
+        guide_row = Adw.ActionRow(
+            title="App Onboarding &amp; Overview",
+            subtitle="View the 3-step visual guide on backup, cloud integration, and restore."
+        )
+        btn_guide = Gtk.Button(label="Open Guide", valign=Gtk.Align.CENTER)
+        btn_guide.connect("clicked", lambda _: self.show_onboarding(force=True))
+        guide_row.add_suffix(btn_guide)
+        guide_group.add(guide_row)
+        page.add(guide_group)
+
+    def check_first_run_onboarding(self):
+        flag_path = os.path.expanduser("~/.config/carryover/.onboarding_done")
+        if not os.path.exists(flag_path):
+            self.show_onboarding(force=False)
+
+    def show_onboarding(self, force=False):
+        flag_path = os.path.expanduser("~/.config/carryover/.onboarding_done")
+        dialog = Adw.Window(transient_for=self, modal=True, title="Welcome to Carryover")
+        dialog.set_default_size(530, 590)
+        dialog.set_resizable(False)
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(b"""
+            .onboarding-title { font-size: 21px; font-weight: 800; margin-top: 8px; margin-bottom: 4px; }
+            .onboarding-desc { font-size: 13.5px; line-height: 1.4; color: alpha(@window_fg_color, 0.72); margin-bottom: 12px; }
+            .onboarding-badge { padding: 4px 10px; border-radius: 9999px; background: alpha(@accent_color, 0.15); color: @accent_color; font-weight: 600; font-size: 11px; }
+            .onboarding-card { background: alpha(@card_bg_color, 0.65); border: 1px solid alpha(@window_fg_color, 0.08); border-radius: 12px; padding: 14px; }
+        """)
+        Gtk.StyleContext.add_provider_for_display(dialog.get_display(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+
+        header = Adw.HeaderBar()
+        header.set_show_title(False)
+        btn_skip = Gtk.Button(label="Skip")
+        btn_skip.add_css_class("flat")
+        def close_tour(_):
+            try:
+                os.makedirs(os.path.dirname(flag_path), exist_ok=True)
+                with open(flag_path, "w") as f:
+                    f.write("1\n")
+            except Exception:
+                pass
+            dialog.close()
+
+        btn_skip.connect("clicked", close_tour)
+        header.pack_end(btn_skip)
+        main_box.append(header)
+
+        carousel = Adw.Carousel(hexpand=True, vexpand=True)
+        carousel.set_allow_mouse_drag(True)
+        carousel.set_allow_scroll_wheel(True)
+
+        screens = [
+            (
+                "system-software-install-symbolic",
+                "1 of 3 · Overview",
+                "Seamless Linux Migration & Backup",
+                "Carryover makes backing up your workstation or migrating between Linux distributions instant, safe, and stress-free.",
+                [
+                    ("drive-harddisk-symbolic", "Military-Grade Encryption", "Built on restic AES-256 deduplicated, tamper-proof snapshots."),
+                    ("emblem-synchronizing-symbolic", "Local & Cloud Flexibility", "Backup to USB flash drives, local directories, or Google Drive via rclone.")
+                ]
+            ),
+            (
+                "folder-saved-search-symbolic",
+                "2 of 3 · Selection",
+                "Smart Discovery & Targeted Backup",
+                "Select what matters in seconds. Intelligent scanner suggests dotfiles, developer setups, and workspaces.",
+                [
+                    ("preferences-system-symbolic", "Crucial Configurations", "One-click selection for .bashrc, .zshrc, .ssh keys, and desktop .config files."),
+                    ("cloud-symbolic", "Google Drive Cloud Sync", "Connect Google Drive with one click and back up directly without manual mounting.")
+                ]
+            ),
+            (
+                "view-refresh-symbolic",
+                "3 of 3 · Restoration",
+                "One-Click Cross-Distro Restore",
+                "Switch distributions without breaking a sweat with built-in package translation and DevOps automation.",
+                [
+                    ("emblem-ok-symbolic", "Cross-Distro Package Mapping", "Intelligently translates packages between apt, pacman, dnf, and zypper."),
+                    ("application-x-executable-symbolic", "Ansible Automation & Dry-Run", "Preview exact restore changes or export an idempotent Ansible playbook.")
+                ]
+            )
+        ]
+
+        for badge, step_tag, title, desc, features in screens:
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_start=28, margin_end=28, margin_top=4, margin_bottom=8)
+
+            badge_box = Gtk.Box(halign=Gtk.Align.CENTER)
+            b_lbl = Gtk.Label(label=step_tag)
+            b_lbl.add_css_class("onboarding-badge")
+            badge_box.append(b_lbl)
+            page.append(badge_box)
+
+            icon = Gtk.Image(icon_name=badge, pixel_size=50, margin_top=6)
+            icon.add_css_class("accent")
+            page.append(icon)
+
+            lbl_t = Gtk.Label(label=title, wrap=True, justify=Gtk.Justification.CENTER)
+            lbl_t.add_css_class("onboarding-title")
+            page.append(lbl_t)
+
+            lbl_d = Gtk.Label(label=desc, wrap=True, justify=Gtk.Justification.CENTER)
+            lbl_d.add_css_class("onboarding-desc")
+            page.append(lbl_d)
+
+            card_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            card_box.add_css_class("onboarding-card")
+            for f_icon, f_head, f_sub in features:
+                f_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+                img = Gtk.Image(icon_name=f_icon, pixel_size=22)
+                img.add_css_class("accent")
+                f_row.append(img)
+                text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                h = Gtk.Label(label=f_head, xalign=0)
+                h.add_css_class("heading")
+                s = Gtk.Label(label=f_sub, xalign=0, wrap=True)
+                s.add_css_class("caption")
+                text_box.append(h)
+                text_box.append(s)
+                f_row.append(text_box)
+                card_box.append(f_row)
+            page.append(card_box)
+
+            carousel.append(page)
+
+        main_box.append(carousel)
+
+        bottom_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_start=28, margin_end=28, margin_bottom=22, margin_top=8)
+        dots = Adw.CarouselIndicatorDots(carousel=carousel, halign=Gtk.Align.CENTER)
+        bottom_box.append(dots)
+
+        btn_action = Gtk.Button(label="Next", halign=Gtk.Align.FILL)
+        btn_action.add_css_class("suggested-action")
+        btn_action.add_css_class("pill")
+
+        def on_page_changed(c, _):
+            idx = int(round(c.get_position()))
+            if idx >= 2:
+                btn_action.set_label("Get Started")
+            else:
+                btn_action.set_label("Next")
+
+        carousel.connect("page-changed", on_page_changed)
+
+        def on_action_clicked(_):
+            idx = int(round(carousel.get_position()))
+            if idx < 2:
+                carousel.scroll_to(carousel.get_nth_page(idx + 1), True)
+            else:
+                close_tour(None)
+
+        btn_action.connect("clicked", on_action_clicked)
+        bottom_box.append(btn_action)
+        main_box.append(bottom_box)
+
+        dialog.set_content(main_box)
+        dialog.present()
 
     def on_export_ansible(self, _):
         out_path = os.path.expanduser("~/carryover-playbook.yml")
