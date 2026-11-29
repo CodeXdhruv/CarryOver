@@ -20,6 +20,54 @@ gi.require_version('Adw', '1')
 from gi.repository import Gtk, Adw, GLib, Gio
 
 
+def format_friendly_error(raw_output: str, is_restore: bool = False) -> str:
+    """Format low-level CLI/restic errors into actionable, user-friendly guidance."""
+    raw_lower = raw_output.lower()
+
+    if "wrong password or no key found" in raw_lower:
+        if is_restore:
+            return (
+                "Authentication Failed: Incorrect passphrase for this backup repository.\n"
+                "Please verify your decryption passphrase and try again."
+            )
+        return (
+            "Authentication Failed: Incorrect encryption passphrase for this repository.\n"
+            "• The selected target folder already contains an existing encrypted backup.\n"
+            "• Please enter the original passphrase used to create this backup, or specify a new folder name to start a fresh backup repository."
+        )
+
+    if "unable to open repo" in raw_lower or "is not a restic repository" in raw_lower:
+        return (
+            "Repository Not Found: No existing backup repository was found at this location.\n"
+            "Please check the destination path or remote URI."
+        )
+
+    if "repository is already locked" in raw_lower:
+        return (
+            "Repository Locked: Another backup or restore operation is in progress or was interrupted.\n"
+            "Wait a moment or unlock the repository before retrying."
+        )
+
+    if "network is unreachable" in raw_lower or "connection refused" in raw_lower or "no such host" in raw_lower:
+        return (
+            "Connection Error: Could not reach the cloud destination.\n"
+            "Please check your internet connection or cloud remote credentials."
+        )
+
+    cleaned_lines = []
+    for line in raw_output.splitlines():
+        line_s = line.strip()
+        if not line_s:
+            continue
+        if "NOTICE: gdrive: This remote uses rclone's shared Google Drive client_id" in line_s:
+            continue
+        if line_s.startswith("Usage:") or line_s.startswith("Flags:") or line_s.startswith("Global Flags:"):
+            break
+        cleaned_lines.append(line_s)
+
+    cleaned = "\n".join(cleaned_lines).strip()
+    return cleaned or "An unexpected error occurred during execution."
+
 def find_carryover_bin():
     """Locate the carryover CLI executable."""
     candidates = [
@@ -192,6 +240,7 @@ class CarryoverWindow(Adw.ApplicationWindow):
         action_group.add(self.backup_progress)
 
         self.backup_status_lbl = Gtk.Label(label="", xalign=0)
+        self.backup_status_lbl.set_wrap(True)
         self.backup_status_lbl.add_css_class("caption")
         action_group.add(self.backup_status_lbl)
 
@@ -666,8 +715,9 @@ class CarryoverWindow(Adw.ApplicationWindow):
             status_text = "Backup simulation successful." if dry_run else "Backup completed & verified with restic."
             self.backup_status_lbl.set_text(status_text)
         else:
-            err_msg = stderr.strip() or stdout.strip() or "Process failed"
-            self.backup_status_lbl.set_text(f"Notice: {err_msg}")
+            raw_err = (stderr.strip() + "\n" + stdout.strip()).strip() or "Process failed"
+            friendly_err = format_friendly_error(raw_err, is_restore=False)
+            self.backup_status_lbl.set_text(f"Notice: {friendly_err}")
 
     # ---------------------------------------------------------
     # TAB 2: RESTORE
@@ -753,6 +803,7 @@ class CarryoverWindow(Adw.ApplicationWindow):
         action_group.add(self.restore_btn)
 
         self.restore_status_lbl = Gtk.Label(label="", xalign=0)
+        self.restore_status_lbl.set_wrap(True)
         self.restore_status_lbl.add_css_class("caption")
         action_group.add(self.restore_status_lbl)
 
@@ -833,7 +884,9 @@ class CarryoverWindow(Adw.ApplicationWindow):
             msg = "Plan generated successfully. No files changed." if plan_only else "Restoration pipeline completed successfully."
             self.restore_status_lbl.set_text(msg)
         else:
-            self.restore_status_lbl.set_text(f"Notice: {stderr.strip() or stdout.strip() or 'Execution finished'}")
+            raw_err = (stderr.strip() + "\n" + stdout.strip()).strip() or "Execution finished"
+            friendly_err = format_friendly_error(raw_err, is_restore=True)
+            self.restore_status_lbl.set_text(f"Notice: {friendly_err}")
 
     # ---------------------------------------------------------
     # TAB 3: MAPPER
