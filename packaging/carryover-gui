@@ -39,6 +39,87 @@ PALETTE = {
 }
 
 APP_CSS = """
+/* ── Global Theme Overrides ── */
+window {
+    background-color: #F5F0EB;
+    color: #1A2E22;
+}
+
+scrolledwindow, viewport {
+    background-color: #F5F0EB;
+    color: #1A2E22;
+}
+
+/* ── Libadwaita Preferences Page & Groups ── */
+preferencespage {
+    background-color: #F5F0EB;
+    color: #1A2E22;
+}
+
+preferencesgroup {
+    background-color: transparent;
+    color: #1A2E22;
+}
+
+preferencesgroup > box > label.title {
+    color: #1A2E22;
+    font-size: 14.5px;
+    font-weight: 700;
+    opacity: 1.0;
+}
+
+preferencesgroup > box > label.subtitle {
+    color: #4A5850;
+    font-size: 12.5px;
+    opacity: 0.9;
+}
+
+/* ── Rows & Lists ── */
+list.boxed-list,
+.boxed-list {
+    background-color: #FFFFFF;
+    color: #1A2E22;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 14px;
+}
+
+row {
+    background-color: #FFFFFF;
+    color: #1A2E22;
+}
+
+row label.title {
+    color: #1A2E22;
+    font-size: 13.5px;
+    font-weight: 600;
+    opacity: 1.0;
+}
+
+row label.subtitle {
+    color: #4A5850;
+    font-size: 12px;
+    opacity: 0.9;
+}
+
+/* Text Inputs, Entries, Combos */
+entry, entry text, passwordentry {
+    color: #1A2E22;
+    background-color: #FFFFFF;
+}
+
+/* General labels */
+label {
+    color: #1A2E22;
+}
+
+label.caption {
+    color: #4A5850;
+}
+
+label.dim-label {
+    color: #6A7870;
+}
+
 /* ── Global ── */
 window { background-color: #F5F0EB; }
 
@@ -553,6 +634,7 @@ def find_carryover_bin():
 class CarryoverWindow(Adw.ApplicationWindow):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
         self.set_title("CarryOver")
         self.set_default_size(1100, 760)
         self.carryover_bin = find_carryover_bin()
@@ -1057,11 +1139,9 @@ class CarryoverWindow(Adw.ApplicationWindow):
         self.smart_search_btn.connect("clicked", self.on_smart_search_clicked)
         smart_box.append(self.smart_search_btn)
 
-        smart_card = Gtk.ListBox()
-        smart_card.add_css_class("boxed-list")
-        smart_card.set_selection_mode(Gtk.SelectionMode.NONE)
-        smart_card.append(smart_box)
-        self.smart_search_group.add(smart_card)
+        smart_row = Adw.PreferencesRow()
+        smart_row.set_child(smart_box)
+        self.smart_search_group.add(smart_row)
         page.add(self.smart_search_group)
 
         # Folder selection
@@ -2152,8 +2232,10 @@ class CarryoverApp(Adw.Application):
             application_id="dev.carryover.Desktop",
             flags=Gio.ApplicationFlags.FLAGS_NONE
         )
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
 
     def do_activate(self):
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
         win = self.props.active_window
         if not win:
             win = CarryoverWindow(application=self)
