@@ -193,6 +193,65 @@ window { background-color: #F5F0EB; }
     color: rgba(50,50,50,0.60);
     line-height: 1.4;
     }
+.page-hero-banner {
+    background: linear-gradient(135deg, rgba(45, 90, 61, 0.09) 0%, rgba(30, 51, 40, 0.04) 100%);
+    border: 1px solid rgba(45, 90, 61, 0.16);
+    border-radius: 16px;
+    padding: 22px 26px;
+    margin-top: 6px;
+    margin-bottom: 8px;
+}
+.page-hero-badge {
+    background: rgba(45, 90, 61, 0.14);
+    color: #2D5A3D;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    padding: 3px 10px;
+    border-radius: 9999px;
+    margin-bottom: 4px;
+}
+.page-hero-title {
+    font-size: 24px;
+    font-weight: 800;
+    color: #1A2E22;
+    letter-spacing: -0.4px;
+}
+.page-hero-desc {
+    font-size: 13.5px;
+    color: #4A5850;
+    line-height: 1.45;
+    margin-top: 2px;
+}
+.page-hero-icon {
+    color: #2D5A3D;
+    opacity: 0.85;
+}
+.btn-action-primary {
+    background: linear-gradient(135deg, #2D5A3D 0%, #1E382A 100%);
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 700;
+    border-radius: 9999px;
+    border: none;
+    padding: 12px 28px;
+    box-shadow: 0 2px 4px rgba(45, 90, 61, 0.20);
+    transition: opacity 120ms ease;
+}
+.btn-action-primary:hover {
+    opacity: 0.90;
+}
+.btn-action-primary label {
+    color: #FFFFFF;
+    font-weight: 700;
+}
+.window-controls-capsule {
+    background-color: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(0, 0, 0, 0.10);
+    border-radius: 9999px;
+    padding: 2px 8px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
 .hero-top-section {
     background-color: #F8F2ED;
     border-bottom: 1px solid rgba(0, 0, 0, 0.05);
@@ -625,6 +684,38 @@ def format_friendly_error(raw_output: str, is_restore: bool = False) -> str:
     return cleaned or "An unexpected error occurred during execution."
 
 
+def create_internal_page_hero(badge_text, title_text, desc_text, icon_name="drive-harddisk-symbolic"):
+    banner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
+    banner.add_css_class("page-hero-banner")
+    banner.set_margin_top(4)
+    banner.set_margin_bottom(12)
+
+    text_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True, valign=Gtk.Align.CENTER)
+    
+    badge_box = Gtk.Box(halign=Gtk.Align.START)
+    b_lbl = Gtk.Label(label=badge_text)
+    b_lbl.add_css_class("page-hero-badge")
+    badge_box.append(b_lbl)
+    text_col.append(badge_box)
+
+    t_lbl = Gtk.Label(label=title_text, xalign=0)
+    t_lbl.add_css_class("page-hero-title")
+    text_col.append(t_lbl)
+
+    d_lbl = Gtk.Label(label=desc_text, xalign=0, wrap=True)
+    d_lbl.add_css_class("page-hero-desc")
+    text_col.append(d_lbl)
+
+    banner.append(text_col)
+
+    icon_img = Gtk.Image(icon_name=icon_name, pixel_size=46)
+    icon_img.add_css_class("page-hero-icon")
+    icon_img.set_valign(Gtk.Align.CENTER)
+    banner.append(icon_img)
+
+    return banner
+
+
 def find_asset(filename):
     candidates = [
         str(Path(__file__).resolve().parent.parent / "assets" / filename),
@@ -684,13 +775,38 @@ class CarryoverWindow(Adw.ApplicationWindow):
         self._sidebar = self._build_sidebar()
         self._root_box.append(self._sidebar)
 
+        # Right container: Overlay with stack and floating window controls
+        self._right_overlay = Gtk.Overlay()
+        self._right_overlay.set_hexpand(True)
+        self._right_overlay.set_vexpand(True)
+
         # Content stack
         self._stack = Gtk.Stack()
         self._stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self._stack.set_transition_duration(180)
         self._stack.set_hexpand(True)
         self._stack.set_vexpand(True)
-        self._root_box.append(self._stack)
+        self._right_overlay.set_child(self._stack)
+
+        # Top drag bar with Window Controls (minimize, maximize, close)
+        top_drag_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        top_drag_bar.set_valign(Gtk.Align.START)
+        top_drag_bar.set_hexpand(True)
+
+        drag_handle = Gtk.WindowHandle(hexpand=True)
+        drag_handle.set_size_request(-1, 38)
+        top_drag_bar.append(drag_handle)
+
+        capsule = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        capsule.add_css_class("window-controls-capsule")
+        capsule.set_margin_end(16)
+        capsule.set_margin_top(10)
+        self.win_controls = Gtk.WindowControls(side=Gtk.PackType.END)
+        capsule.append(self.win_controls)
+        top_drag_bar.append(capsule)
+
+        self._right_overlay.add_overlay(top_drag_bar)
+        self._root_box.append(self._right_overlay)
 
         # Build pages
         self._build_home_page()
@@ -1136,17 +1252,15 @@ class CarryoverWindow(Adw.ApplicationWindow):
         page = Adw.PreferencesPage()
         scroll.set_child(page)
 
-        # Header
+        # Wireframe Hero Banner
         hdr_group = Adw.PreferencesGroup()
-        hdr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4,
-                          margin_top=8, margin_bottom=4)
-        t = Gtk.Label(label="Create Backup", xalign=0)
-        t.add_css_class("page-title")
-        s = Gtk.Label(label="Encrypted, deduplicated restic snapshots to USB or cloud.", xalign=0)
-        s.add_css_class("page-sub")
-        hdr_box.append(t)
-        hdr_box.append(s)
-        hdr_group.add(hdr_box)
+        hero_banner = create_internal_page_hero(
+            badge_text="ENCRYPTED BACKUP PIPELINE",
+            title_text="Create System Backup",
+            desc_text="Scan directories, customize selections, and generate military-grade restic snapshots.",
+            icon_name="drive-harddisk-symbolic"
+        )
+        hdr_group.add(hero_banner)
         page.add(hdr_group)
 
         # System Info
@@ -1238,7 +1352,7 @@ class CarryoverWindow(Adw.ApplicationWindow):
         # Action
         action_group = Adw.PreferencesGroup()
         self.backup_btn = Gtk.Button(label="Start Encrypted Backup", margin_top=8, margin_bottom=4)
-        self.backup_btn.add_css_class("suggested-action")
+        self.backup_btn.add_css_class("btn-action-primary")
         self.backup_btn.add_css_class("pill")
         self.backup_btn.connect("clicked", self.on_start_backup)
         action_group.add(self.backup_btn)
@@ -1263,14 +1377,13 @@ class CarryoverWindow(Adw.ApplicationWindow):
         scroll.set_child(page)
 
         hdr_group = Adw.PreferencesGroup()
-        hdr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=8, margin_bottom=4)
-        t = Gtk.Label(label="Restore Setup", xalign=0)
-        t.add_css_class("page-title")
-        s = Gtk.Label(label="Cross-distro snapshot restoration with package translation.", xalign=0)
-        s.add_css_class("page-sub")
-        hdr_box.append(t)
-        hdr_box.append(s)
-        hdr_group.add(hdr_box)
+        hero_banner = create_internal_page_hero(
+            badge_text="CROSS-DISTRO RESTORATION",
+            title_text="Restore System Setup",
+            desc_text="Recover home files, replay dotfile configurations, and translate packages across distributions.",
+            icon_name="view-refresh-symbolic"
+        )
+        hdr_group.add(hero_banner)
         page.add(hdr_group)
 
         repo_group = Adw.PreferencesGroup(title="Repository Parameters")
@@ -1326,7 +1439,7 @@ class CarryoverWindow(Adw.ApplicationWindow):
 
         action_group = Adw.PreferencesGroup()
         self.restore_btn = Gtk.Button(label="Run Restore Pipeline", margin_top=8, margin_bottom=4)
-        self.restore_btn.add_css_class("suggested-action")
+        self.restore_btn.add_css_class("btn-action-primary")
         self.restore_btn.add_css_class("pill")
         self.restore_btn.connect("clicked", self.on_start_restore)
         action_group.add(self.restore_btn)
@@ -1347,14 +1460,13 @@ class CarryoverWindow(Adw.ApplicationWindow):
         scroll.set_child(page)
 
         hdr_group = Adw.PreferencesGroup()
-        hdr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=8, margin_bottom=4)
-        t = Gtk.Label(label="Package Mapper", xalign=0)
-        t.add_css_class("page-title")
-        s = Gtk.Label(label="Translate package names between apt, pacman, dnf, and zypper.", xalign=0)
-        s.add_css_class("page-sub")
-        hdr_box.append(t)
-        hdr_box.append(s)
-        hdr_group.add(hdr_box)
+        hero_banner = create_internal_page_hero(
+            badge_text="CROSS-DISTRIBUTION ENGINE",
+            title_text="Package Name Translation",
+            desc_text="Translate native packages between Debian/Ubuntu (apt), Arch (pacman), Fedora (dnf), and openSUSE (zypper).",
+            icon_name="emblem-synchronizing-symbolic"
+        )
+        hdr_group.add(hero_banner)
         page.add(hdr_group)
 
         group = Adw.PreferencesGroup(title="Cross-Distribution Package Translation")
@@ -1371,7 +1483,7 @@ class CarryoverWindow(Adw.ApplicationWindow):
         group.add(self.to_pm_combo)
 
         btn_translate = Gtk.Button(label="Translate Package", margin_top=8)
-        btn_translate.add_css_class("suggested-action")
+        btn_translate.add_css_class("btn-action-primary")
         btn_translate.connect("clicked", self.on_translate_package)
         group.add(btn_translate)
 
@@ -1398,19 +1510,18 @@ class CarryoverWindow(Adw.ApplicationWindow):
         scroll.set_child(page)
 
         hdr_group = Adw.PreferencesGroup()
-        hdr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=8, margin_bottom=4)
-        t = Gtk.Label(label="System Doctor", xalign=0)
-        t.add_css_class("page-title")
-        s = Gtk.Label(label="Preflight checks for restic, SSH, disk space, and permissions.", xalign=0)
-        s.add_css_class("page-sub")
-        hdr_box.append(t)
-        hdr_box.append(s)
-        hdr_group.add(hdr_box)
+        hero_banner = create_internal_page_hero(
+            badge_text="PREFLIGHT SYSTEM AUDIT",
+            title_text="System Diagnostics & Readiness",
+            desc_text="Verify restic engine status, SSH key integrity, elevated privileges, and available disk space.",
+            icon_name="preferences-system-details-symbolic"
+        )
+        hdr_group.add(hero_banner)
         page.add(hdr_group)
 
         self.doctor_group = Adw.PreferencesGroup(title="System Diagnostics Checklist")
         btn_run = Gtk.Button(label="Run System Diagnostics", margin_top=4, margin_bottom=8)
-        btn_run.add_css_class("suggested-action")
+        btn_run.add_css_class("btn-action-primary")
         btn_run.connect("clicked", self.on_run_doctor)
         self.doctor_group.add(btn_run)
         page.add(self.doctor_group)
@@ -1425,14 +1536,13 @@ class CarryoverWindow(Adw.ApplicationWindow):
         scroll.set_child(page)
 
         hdr_group = Adw.PreferencesGroup()
-        hdr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=8, margin_bottom=4)
-        t = Gtk.Label(label="Settings & Export", xalign=0)
-        t.add_css_class("page-title")
-        s = Gtk.Label(label="Exclusions, Ansible export, and application preferences.", xalign=0)
-        s.add_css_class("page-sub")
-        hdr_box.append(t)
-        hdr_box.append(s)
-        hdr_group.add(hdr_box)
+        hero_banner = create_internal_page_hero(
+            badge_text="PREFERENCES & AUTOMATION",
+            title_text="Settings & DevOps Export",
+            desc_text="Manage global exclusion rules, export reproducible Ansible playbooks, or tour the application.",
+            icon_name="emblem-system-symbolic"
+        )
+        hdr_group.add(hero_banner)
         page.add(hdr_group)
 
         prefs_group = Adw.PreferencesGroup(title="Migration Exclusions")
