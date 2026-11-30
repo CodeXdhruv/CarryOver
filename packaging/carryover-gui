@@ -44,6 +44,59 @@ APP_CSS = """
 @define-color accent_bg_color #274E37;
 @define-color accent_fg_color #FFFFFF;
 
+/* ── Green Buttons Throughout Application (Pure White Text & Icons) ── */
+button.suggested-action,
+.suggested-action,
+button.btn-action-primary,
+.btn-action-primary {
+    background-color: #274E37;
+    background-image: none;
+    color: #FFFFFF;
+    border: none;
+}
+
+button.suggested-action label,
+.suggested-action label,
+button.suggested-action image,
+.suggested-action image,
+button.btn-action-primary label,
+.btn-action-primary label,
+button.btn-action-primary image,
+.btn-action-primary image {
+    color: #FFFFFF;
+}
+
+button.suggested-action:hover,
+.suggested-action:hover,
+button.btn-action-primary:hover,
+.btn-action-primary:hover {
+    background-color: #1F3F2C;
+    color: #FFFFFF;
+}
+
+button.suggested-action:hover label,
+.suggested-action:hover label,
+button.btn-action-primary:hover label,
+.btn-action-primary:hover label {
+    color: #FFFFFF;
+}
+
+button.suggested-action:active,
+.suggested-action:active,
+button.btn-action-primary:active,
+.btn-action-primary:active {
+    background-color: #173122;
+    color: #FFFFFF;
+}
+
+button.suggested-action:active label,
+.suggested-action:active label,
+button.btn-action-primary:active label,
+.btn-action-primary:active label {
+    color: #FFFFFF;
+}
+
+
 /* ── Switch / Toggle Colors Throughout Application ── */
 switch:checked {
     background-color: #274E37;
@@ -145,6 +198,17 @@ entry, entry text, passwordentry {
 /* General labels */
 label {
     color: #1A2E22;
+}
+
+button label {
+    color: inherit;
+}
+
+button.suggested-action label,
+.suggested-action label,
+button.btn-action-primary label,
+.btn-action-primary label {
+    color: #FFFFFF;
 }
 
 label.caption {
