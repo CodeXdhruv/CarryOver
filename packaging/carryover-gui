@@ -624,10 +624,61 @@ window { background-color: #F8F5EE; }
     background: rgba(45,90,61,0.15);
     color: #2D5A3D;
 }
+
+/* ── Doctor Diagnostics Cards & Status Pills ── */
+.doctor-summary-card {
+    background-color: #FFFFFF;
+    border-radius: 16px;
+    padding: 20px 24px;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+}
+.pill-status-pass {
+    background-color: rgba(39, 78, 55, 0.12);
+    color: #274E37;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 4px 12px;
+    border-radius: 9999px;
+    letter-spacing: 0.6px;
+}
+.pill-status-fail {
+    background-color: rgba(220, 38, 38, 0.12);
+    color: #DC2626;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 4px 12px;
+    border-radius: 9999px;
+    letter-spacing: 0.6px;
+}
+.pill-status-running {
+    background-color: rgba(14, 116, 144, 0.12);
+    color: #0E7490;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 4px 12px;
+    border-radius: 9999px;
+    letter-spacing: 0.6px;
+}
+
 separator { background: rgba(0,0,0,0.08); min-height: 1px; }
 """
 
 # ── Inline SVG assets ──────────────────────────────────────
+DOCTOR_STATUS_ALL_PASS_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" fill="none">
+  <rect width="36" height="36" rx="10" fill="#274E37"/>
+  <path d="M11 18.5 L15.5 23 L25 13.5" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>"""
+
+DOCTOR_PASS_ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" fill="none">
+  <circle cx="12" cy="12" r="10" fill="#274E37"/>
+  <path d="M7.5 12 L10.5 15 L16.5 9" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>"""
+
+DOCTOR_WARN_ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" fill="none">
+  <circle cx="12" cy="12" r="10" fill="#DC2626"/>
+  <path d="M12 7 v6 m0 3 v1" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+</svg>"""
+
 SIDEBAR_BRAND_LOGO_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 38 38" width="38" height="38" fill="none">
   <defs>
     <linearGradient id="sbBg" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -1186,7 +1237,7 @@ class CarryoverWindow(Adw.ApplicationWindow):
         self._update_home_sysinfo()
         self.scan_usb_devices()
         self.scan_restore_sources()
-        self._run_doctor_bg()
+        self.on_run_doctor(None)
         return False
 
     def _update_home_sysinfo(self):
@@ -1844,11 +1895,67 @@ class CarryoverWindow(Adw.ApplicationWindow):
         hdr_group.add(hero_banner)
         page.add(hdr_group)
 
-        self.doctor_group = Adw.PreferencesGroup(title="System Diagnostics Checklist")
-        btn_run = Gtk.Button(label="Run System Diagnostics", margin_top=4, margin_bottom=8)
-        btn_run.add_css_class("btn-action-primary")
-        btn_run.connect("clicked", self.on_run_doctor)
-        self.doctor_group.add(btn_run)
+        # Readiness summary banner card
+        summary_group = Adw.PreferencesGroup()
+        self.doctor_summary_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        self.doctor_summary_box.add_css_class("doctor-summary-card")
+
+        doc_icon_box = Gtk.Box(valign=Gtk.Align.CENTER)
+        self.doctor_summary_icon = make_svg_image(DOCTOR_STATUS_ALL_PASS_SVG, 36)
+        doc_icon_box.append(self.doctor_summary_icon)
+        self.doctor_summary_box.append(doc_icon_box)
+
+        doc_text_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, hexpand=True, valign=Gtk.Align.CENTER)
+        self.doctor_summary_badge = Gtk.Label(label="READY FOR PREFLIGHT CHECK", xalign=0)
+        self.doctor_summary_badge.add_css_class("page-hero-badge")
+        doc_text_col.append(self.doctor_summary_badge)
+
+        self.doctor_summary_title = Gtk.Label(label="Preflight System Diagnostics", xalign=0)
+        self.doctor_summary_title.add_css_class("heading")
+        doc_text_col.append(self.doctor_summary_title)
+
+        self.doctor_summary_desc = Gtk.Label(
+            label="Run diagnostics to audit the restic backup engine, privilege elevation, disk space, and key permissions.",
+            xalign=0, wrap=True
+        )
+        self.doctor_summary_desc.add_css_class("caption")
+        self.doctor_summary_desc.add_css_class("dim-label")
+        doc_text_col.append(self.doctor_summary_desc)
+        self.doctor_summary_box.append(doc_text_col)
+
+        summary_row = Adw.PreferencesRow()
+        summary_row.set_child(self.doctor_summary_box)
+        summary_group.add(summary_row)
+        page.add(summary_group)
+
+        # Diagnostics Checklist Preferences Group
+        self.doctor_group = Adw.PreferencesGroup(
+            title="System Diagnostics Checklist",
+            description="Live health evaluation of core system dependencies for seamless migration."
+        )
+
+        # Run Diagnostics Action Button with Spinning Indicator & Progress Bar
+        action_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=4, margin_bottom=10)
+
+        self.doctor_run_btn = Gtk.Button(margin_top=4, margin_bottom=4)
+        self.doctor_run_btn.add_css_class("btn-action-primary")
+        self.doctor_run_btn.add_css_class("pill")
+        self.doctor_run_btn.connect("clicked", self.on_run_doctor)
+
+        btn_content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, halign=Gtk.Align.CENTER)
+        self.doctor_spinner = Gtk.Spinner()
+        self.doctor_spinner.set_visible(False)
+        self.doctor_btn_label = Gtk.Label(label="Run System Diagnostics")
+        btn_content.append(self.doctor_spinner)
+        btn_content.append(self.doctor_btn_label)
+        self.doctor_run_btn.set_child(btn_content)
+        action_box.append(self.doctor_run_btn)
+
+        self.doctor_progress = Gtk.ProgressBar()
+        self.doctor_progress.set_visible(False)
+        action_box.append(self.doctor_progress)
+
+        self.doctor_group.add(action_box)
         page.add(self.doctor_group)
 
     # ════════════════════════════════════════════════════════
@@ -2440,51 +2547,128 @@ class CarryoverWindow(Adw.ApplicationWindow):
 
     # ── DOCTOR LOGIC ──────────────────────────────────────
     def on_run_doctor(self, _):
+        if getattr(self, '_doctor_running', False):
+            return
+        self._doctor_running = True
+
+        if hasattr(self, 'doctor_run_btn'):
+            self.doctor_run_btn.set_sensitive(False)
+        if hasattr(self, 'doctor_spinner'):
+            self.doctor_spinner.set_visible(True)
+            self.doctor_spinner.start()
+        if hasattr(self, 'doctor_btn_label'):
+            self.doctor_btn_label.set_text("Auditing System Dependencies...")
+        if hasattr(self, 'doctor_progress'):
+            self.doctor_progress.set_visible(True)
+            self.doctor_progress.pulse()
+
+        if hasattr(self, 'doctor_summary_badge'):
+            self.doctor_summary_badge.set_text("AUDITING SYSTEM DEPENDENCIES...")
+            self.doctor_summary_title.set_text("Running Health Diagnostics...")
+            self.doctor_summary_desc.set_text("Evaluating backup engine, privilege elevation, disk space, and SSH keys in real-time.")
+
         for r in self.doctor_rows:
             self.doctor_group.remove(r)
         self.doctor_rows.clear()
-        loading_row = Adw.ActionRow(title="Running Preflight Health Audit...",
-                                    subtitle="Verifying restic, privileges, disk space, and SSH keys...")
-        self.doctor_group.add(loading_row)
-        self.doctor_rows.append(loading_row)
+
+        preflight_targets = [
+            ("restic_binary", "Restic Backup Engine", "Verifying backup binary and version availability..."),
+            ("privilege_elevation", "Privilege Elevation", "Checking pkexec and elevated root permissions..."),
+            ("disk_space", "Disk Space Headroom", "Calculating available filesystem storage..."),
+            ("ssh_permissions", "SSH Key Permissions", "Validating ~/.ssh file security modes..."),
+            ("package_manager", "Package Manager", "Detecting system package manager interface..."),
+        ]
+        self._doctor_live_rows = {}
+        for key, title, sub in preflight_targets:
+            row = Adw.ActionRow(title=title, subtitle=sub)
+            sp = Gtk.Spinner()
+            sp.start()
+            row.add_prefix(sp)
+            pill = Gtk.Label(label="◌ CHECKING")
+            pill.add_css_class("pill-status-running")
+            row.add_suffix(pill)
+            self.doctor_group.add(row)
+            self.doctor_rows.append(row)
+            self._doctor_live_rows[key] = (row, sp, pill)
+
         threading.Thread(target=self._run_doctor_bg, daemon=True).start()
 
     def _run_doctor_bg(self):
-        rows_to_add = []
         readiness_data = []
+        checks = []
         try:
             res = subprocess.run([self.carryover_bin, "doctor", "--json"],
                                  capture_output=True, text=True, timeout=8)
             if res.returncode == 0 or res.stdout:
                 data = json.loads(res.stdout)
                 checks = data.get("checks", [])
-                for chk in checks:
-                    status = chk.get("status", "pass")
-                    icon = "✓ " if status == "pass" else "⚠ "
-                    name = chk.get('name', '').replace('_', ' ').title()
-                    row = Adw.ActionRow(
-                        title=f"{icon}{name}",
-                        subtitle=f"{chk.get('message', '')} {chk.get('details', '')}"
-                    )
-                    rows_to_add.append(row)
-                    readiness_data.append((name, status == "pass"))
+        except Exception:
+            checks = []
+
+        def resolve_check(idx):
+            if idx < len(checks):
+                chk = checks[idx]
+                key = chk.get("name", "")
+                status = chk.get("status", "pass")
+                is_pass = (status == "pass")
+                name = key.replace('_', ' ').title()
+                msg = f"{chk.get('message', '')} {chk.get('details', '')}".strip()
+                readiness_data.append((name, is_pass))
+
+                if hasattr(self, '_doctor_live_rows') and key in self._doctor_live_rows:
+                    row, sp, pill = self._doctor_live_rows[key]
+                    sp.stop()
+                    sp.set_visible(False)
+                    row.remove(sp)
+                    icon_svg = DOCTOR_PASS_ICON_SVG if is_pass else DOCTOR_WARN_ICON_SVG
+                    icon_img = make_svg_image(icon_svg, 22)
+                    row.add_prefix(icon_img)
+                    row.set_subtitle(msg)
+                    pill.remove_css_class("pill-status-running")
+                    if is_pass:
+                        pill.add_css_class("pill-status-pass")
+                        pill.set_text("● PASSED")
+                    else:
+                        pill.add_css_class("pill-status-fail")
+                        pill.set_text("▲ WARNING")
+
+                if hasattr(self, 'doctor_progress'):
+                    self.doctor_progress.set_fraction((idx + 1) / float(len(checks)))
+
+                GLib.timeout_add(160, lambda: resolve_check(idx + 1))
             else:
-                rows_to_add.append(Adw.ActionRow(title="Diagnostic error",
-                                                  subtitle=res.stderr.strip() or "Failed to run doctor"))
-        except Exception as e:
-            rows_to_add = [Adw.ActionRow(title="Diagnostic error", subtitle=str(e))]
+                all_passed = all(st == "pass" for st in [c.get("status", "") for c in checks]) if checks else False
+                self._on_doctor_all_finished(all_passed, len(checks), readiness_data)
 
-        def update_ui():
-            for r in self.doctor_rows:
-                self.doctor_group.remove(r)
-            self.doctor_rows.clear()
-            for r in rows_to_add:
-                self.doctor_group.add(r)
-                self.doctor_rows.append(r)
-            # Update home readiness panel
-            self._update_readiness_panel(readiness_data)
+        GLib.idle_add(lambda: resolve_check(0))
 
-        GLib.idle_add(update_ui)
+    def _on_doctor_all_finished(self, all_passed, count, readiness_data):
+        self._doctor_running = False
+        if hasattr(self, 'doctor_run_btn'):
+            self.doctor_run_btn.set_sensitive(True)
+        if hasattr(self, 'doctor_spinner'):
+            self.doctor_spinner.stop()
+            self.doctor_spinner.set_visible(False)
+        if hasattr(self, 'doctor_btn_label'):
+            self.doctor_btn_label.set_text("Re-run System Diagnostics")
+        if hasattr(self, 'doctor_progress'):
+            self.doctor_progress.set_visible(False)
+
+        if hasattr(self, 'doctor_summary_badge'):
+            if all_passed:
+                self.doctor_summary_badge.set_text("ALL SYSTEMS OPERATIONAL")
+                self.doctor_summary_title.set_text("System Ready for Backup & Migration")
+                self.doctor_summary_desc.set_text(f"All {count}/{count} preflight checks passed. Your workstation is fully prepped for military-grade backup.")
+                if hasattr(self, 'doctor_summary_icon'):
+                    tex = get_svg_texture(DOCTOR_STATUS_ALL_PASS_SVG)
+                    if tex:
+                        self.doctor_summary_icon.set_from_paintable(tex)
+            else:
+                self.doctor_summary_badge.set_text("DIAGNOSTIC WARNINGS FOUND")
+                self.doctor_summary_title.set_text("Some Preflight Checks Need Attention")
+                self.doctor_summary_desc.set_text("Review highlighted checks below before initiating full system migration.")
+
+        self._update_readiness_panel(readiness_data)
 
     def _update_readiness_panel(self, checks):
         """Refresh the System Readiness card on the home page matching the mockup."""
