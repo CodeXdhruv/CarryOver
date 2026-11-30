@@ -109,24 +109,32 @@ RESTIC_PASSWORD="mySecret" carryover restore \
 
 ## GUI Usage
 
-The GUI (`carryover-gui`) provides three tabs: **Backup**, **Restore**, and **Mapper**.
+The modernized GTK4/Libadwaita GUI (`carryover-gui`) features a clean white sidebar, high-contrast forest green aesthetics, vector emblems, and dedicated workflow sections:
 
-1. **Launch the GUI**
-   ```bash
-   carryover-gui &
-   ```
-2. **Backup Tab**
-   - **Destination selector** – choose *Local folder*, *USB*, or *Google Drive*.
-   - If *Google Drive* is selected and `rclone` is not configured, the app will prompt you to install `rclone`.
-   - Click **Authenticate & Connect** – this opens a browser window for Google OAuth (handled by `rclone config create gdrive drive`).
-   - After successful authentication, the target folder `carryover-backup` is created automatically.
-   - Enter an *Encryption Passphrase* and click **Run Backup Pipeline**.
-3. **Restore Tab**
-   - Select the same destination (local, USB, or `rclone:gdrive:carryover-backup`).
-   - The app reads the stored `cloud.json` to know that the remote is already authorized.
-   - Provide the *Decryption Passphrase* (must match the backup’s passphrase) and click **Run Restore Pipeline**.
-   - The UI shows a plan, then restores files to the current home directory (or the location you specify).
-4. **Mapper Tab** – assists with translating package names across distributions (not required for basic backup/restore).
+1. **Home Dashboard**
+   - **System Readiness Card**: Instant glance at preflight status, core tool availability, and free disk space.
+   - **Recent Snapshots Timeline**: Live history of previous workstation backup runs.
+   - **Smart Search & Analyzer**: Interactive isometric scanner with real-time laser sweep animation and automated preflight folder discovery recommendations.
+
+2. **Backup Pipeline**
+   - **Destination Selector**: Choose *Local Folder / USB* or *Google Drive* via rclone integration.
+   - **Directory Selection**: Browse and pick specific folders to bundle into encrypted restic repositories.
+   - **Passphrase Encryption**: Military-grade client-side encryption.
+
+3. **Restore Pipeline**
+   - Select destination and browse available snapshot archives.
+   - **Plan Only (Dry Run)**: Safely simulate extraction and package mapping before altering filesystem contents.
+   - **Ansible Playbook Integration**: Automated idempotent configuration restoration.
+
+4. **Package Mapper**
+   - Cross-distribution package name translation engine assisting migrations between `apt`, `dnf`, `pacman`, and `zypper`.
+
+5. **System Doctor (Preflight Diagnostics)**
+   - Live dependency audit suite with real-time spinning progress indicators.
+   - Verifies `restic` binary compatibility, privilege elevation (`pkexec`), disk headroom, SSH key directory permissions, and active package managers with clear status pills (`● PASSED` / `▲ WARN` / `✖ FAILED`).
+
+6. **Settings**
+   - Configure global storage targets, cloud remotes, and system environment defaults.
 
 ---
 
