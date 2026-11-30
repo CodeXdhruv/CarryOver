@@ -1275,6 +1275,151 @@ class CarryoverWindow(Adw.ApplicationWindow):
         btn.connect("clicked", lambda _, k=page_key: self._navigate(k))
         return btn
 
+
+    def _gather_smart_suggestions(self):
+        home = os.path.expanduser("~")
+        rules = [
+            ("Documents", True, "Personal documents and records"),
+            ("Pictures", True, "Photos and personal media"),
+            ("Desktop", True, "Desktop files and workspace"),
+            ("Projects", True, "Developer repositories and source code"),
+            ("dev", True, "Developer workspace projects"),
+            (".ssh", True, "SSH encryption keys and host configs"),
+            (".gnupg", True, "GPG security keys and credentials"),
+            (".config", True, "Application, editor, and desktop configs"),
+            (".bashrc", True, "Bash shell environment settings"),
+            (".zshrc", True, "Zsh shell environment settings"),
+            ("Downloads", False, "Optional: transient files and installers"),
+            (".cache", False, "Skip suggested: temporary application cache"),
+            ("node_modules", False, "Skip suggested: regenerable dependencies"),
+        ]
+        suggestions = []
+        seen = set()
+        total_size = 0
+        for name, recommended, reason in rules:
+            full_path = os.path.join(home, name)
+            if os.path.exists(full_path) and full_path not in seen:
+                seen.add(full_path)
+                size_b = self._dir_size_limited(full_path)
+                if recommended:
+                    total_size += size_b
+                suggestions.append({
+                    "name": name, "path": full_path, "recommended": recommended,
+                    "reason": reason, "size": self._format_size(size_b), "size_b": size_b,
+                })
+        return suggestions, total_size
+
+    def show_smart_suggestions_dialog(self, suggestions, total_size):
+        dialog = Adw.Window(transient_for=self, modal=True)
+        dialog.set_title("Suggested for Backup")
+        dialog.set_default_size(580, 680)
+
+        ob_provider = Gtk.CssProvider()
+        ob_provider.load_from_data(APP_CSS.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            dialog.get_display(), ob_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        dialog.set_content(root)
+
+        # Top banner
+        header = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        header.set_margin_start(28)
+        header.set_margin_end(28)
+        header.set_margin_top(24)
+        header.set_margin_bottom(14)
+
+        b_box = Gtk.Box(halign=Gtk.Align.START)
+        badge = Gtk.Label(label="SMART SEARCH ANALYSIS COMPLETE")
+        badge.add_css_class("page-hero-badge")
+        b_box.append(badge)
+        header.append(b_box)
+
+        title = Gtk.Label(label="Suggested for Backup", xalign=0)
+        title.add_css_class("page-hero-title")
+        header.append(title)
+
+        rec_count = sum(1 for s in suggestions if s["recommended"])
+        sub = Gtk.Label(
+            label=f"Found {len(suggestions)} areas on your Linux system. Recommended categories are pre-selected with forest green toggles for fast backup.",
+            xalign=0, wrap=True
+        )
+        sub.add_css_class("page-hero-desc")
+        header.append(sub)
+        root.append(header)
+
+        # Scrollable area with preferences group of SwitchRows
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        scroll.set_margin_start(28)
+        scroll.set_margin_end(28)
+        scroll.set_margin_bottom(12)
+
+        page = Adw.PreferencesPage()
+        group = Adw.PreferencesGroup()
+        page.add(group)
+        scroll.set_child(page)
+        root.append(scroll)
+
+        selected_in_dialog = set(s["path"] for s in suggestions if s["recommended"])
+
+        def update_summary():
+            count = len(selected_in_dialog)
+            cur_bytes = sum(s["size_b"] for s in suggestions if s["path"] in selected_in_dialog)
+            summary_lbl.set_text(f"Selected: {count} categories (~{self._format_size(cur_bytes)})")
+
+        for item in suggestions:
+            badge_text = "Recommended" if item["recommended"] else "Optional"
+            row = Adw.SwitchRow(
+                title=f"{item['name']} ({item['size']})",
+                subtitle=f"{badge_text} · {item['reason']}",
+                active=item["recommended"]
+            )
+            def on_toggled(sw_row, _, path=item["path"]):
+                if sw_row.get_active():
+                    selected_in_dialog.add(path)
+                else:
+                    selected_in_dialog.discard(path)
+                update_summary()
+
+            row.connect("notify::active", on_toggled)
+            group.add(row)
+
+        # Bottom action bar
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        footer.set_margin_start(28)
+        footer.set_margin_end(28)
+        footer.set_margin_top(8)
+        footer.set_margin_bottom(24)
+
+        summary_lbl = Gtk.Label(xalign=0, hexpand=True)
+        summary_lbl.add_css_class("side-panel-title")
+        footer.append(summary_lbl)
+        update_summary()
+
+        close_btn = Gtk.Button(label="Cancel")
+        close_btn.add_css_class("flat")
+        close_btn.connect("clicked", lambda _: dialog.close())
+        footer.append(close_btn)
+
+        apply_btn = Gtk.Button(label="Start Backup with Selected  →")
+        apply_btn.add_css_class("btn-action-primary")
+        def on_apply(_):
+            for p in selected_in_dialog:
+                if p not in self.selected_folders:
+                    self.selected_folders.append(p)
+            self.refresh_selected_folders_ui()
+            dialog.close()
+            self._navigate("backup")
+
+        apply_btn.connect("clicked", on_apply)
+        footer.append(apply_btn)
+        root.append(footer)
+
+        self._current_suggestions_dialog = dialog
+        dialog.present()
+        return dialog
+
     # ════════════════════════════════════════════════════════
     #  PAGE: BACKUP
     # ════════════════════════════════════════════════════════
