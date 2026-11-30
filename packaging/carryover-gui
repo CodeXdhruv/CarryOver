@@ -732,6 +732,60 @@ CORE_ICONS = {
 </svg>''',
 }
 
+
+def make_scanner_svg(scan_phase=None):
+    """Generate the 3D isometric scanner graphic, optionally with an active scanning laser beam."""
+    corner_stroke = "#FFFFFF"
+    laser_content = ""
+    if scan_phase is not None:
+        corner_stroke = "#A7F3D0"
+        y = 16.0 + scan_phase * 88.0
+        laser_content = f'''
+  <defs>
+    <linearGradient id="beamLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.0"/>
+      <stop offset="15%" stop-color="#6EE7B7" stop-opacity="0.85"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="1.0"/>
+      <stop offset="85%" stop-color="#6EE7B7" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#34D399" stop-opacity="0.0"/>
+    </linearGradient>
+    <linearGradient id="beamAura" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.0"/>
+      <stop offset="50%" stop-color="#34D399" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.0"/>
+    </linearGradient>
+  </defs>
+  <rect x="14" y="{y - 12.0:.1f}" width="112" height="24.0" fill="url(#beamAura)" rx="3"/>
+  <line x1="16" y1="{y:.1f}" x2="124" y2="{y:.1f}" stroke="url(#beamLine)" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="70" cy="{y:.1f}" r="3.2" fill="#FFFFFF"/>
+  <circle cx="70" cy="{y:.1f}" r="6.2" fill="none" stroke="#A7F3D0" stroke-width="1.2" stroke-dasharray="2 2"/>
+  <line x1="20" y1="{y:.1f}" x2="28" y2="{y:.1f}" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+  <line x1="112" y1="{y:.1f}" x2="120" y2="{y:.1f}" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+  <circle cx="18" cy="18" r="2.2" fill="#A7F3D0"/>
+  <circle cx="122" cy="18" r="2.2" fill="#A7F3D0"/>
+  <circle cx="18" cy="102" r="2.2" fill="#A7F3D0"/>
+  <circle cx="122" cy="102" r="2.2" fill="#A7F3D0"/>
+'''
+
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 120" width="140" height="120" fill="none">
+  <!-- Viewfinder corners in crisp white matching mockup -->
+  <path d="M12 36V18a6 6 0 0 1 6-6h18" stroke="{corner_stroke}" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M104 12h18a6 6 0 0 1 6 6v18" stroke="{corner_stroke}" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M12 84v18a6 6 0 0 0 6 6h18" stroke="{corner_stroke}" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M104 108h18a6 6 0 0 0 6-6V84" stroke="{corner_stroke}" stroke-width="2.6" stroke-linecap="round"/>
+
+  <!-- 3 translucent isometric stacked layers (glassmorphic aesthetic) -->
+  <g transform="translate(18, 12)">
+    <!-- Bottom layer -->
+    <path d="M52 50L84 66a4 4 0 0 1 0 4L52 86a4 4 0 0 1-4 0L16 70a4 4 0 0 1 0-4L48 50a4 4 0 0 1 4 0Z" fill="rgba(140, 195, 165, 0.35)" stroke="rgba(255,255,255,0.25)" stroke-width="1.2"/>
+    <!-- Middle layer -->
+    <path d="M52 34L84 50a4 4 0 0 1 0 4L52 70a4 4 0 0 1-4 0L16 54a4 4 0 0 1 0-4L48 34a4 4 0 0 1 4 0Z" fill="rgba(175, 220, 195, 0.50)" stroke="rgba(255,255,255,0.45)" stroke-width="1.2"/>
+    <!-- Top layer -->
+    <path d="M52 18L84 34a4 4 0 0 1 0 4L52 54a4 4 0 0 1-4 0L16 38a4 4 0 0 1 0-4L48 18a4 4 0 0 1 4 0Z" fill="rgba(215, 245, 230, 0.70)" stroke="rgba(255,255,255,0.75)" stroke-width="1.2"/>
+  </g>
+  {laser_content}
+</svg>'''
+
 def get_fast_system_info():
     distro, version = "Linux", ""
     if os.path.exists("/etc/os-release"):
@@ -1090,7 +1144,7 @@ class CarryoverWindow(Adw.ApplicationWindow):
         self.home_analyze_btn = Gtk.Button()
         self.home_analyze_btn.add_css_class("analyze-btn")
         self.home_analyze_btn.set_halign(Gtk.Align.START)
-        self.home_analyze_btn.connect("clicked", getattr(self, 'on_home_analyze_clicked', lambda _: None))
+        self.home_analyze_btn.connect("clicked", self.on_home_analyze_clicked)
 
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         btn_box.set_margin_start(4)
@@ -1108,8 +1162,10 @@ class CarryoverWindow(Adw.ApplicationWindow):
         analyze_text.append(self.home_analyze_btn)
         analyze_card.append(analyze_text)
 
-        # Scanner graphic placeholder
-        self.scanner_img = Gtk.Box()
+        # Scanner graphic with 3 translucent isometric stacked layers + Animated Laser Beam
+        self.scanner_img = make_svg_image(make_scanner_svg(None), 150)
+        self.scanner_img.set_valign(Gtk.Align.CENTER)
+        self.scanner_img.set_halign(Gtk.Align.END)
         analyze_card.append(self.scanner_img)
         content_box.append(analyze_card)
 
@@ -1134,6 +1190,60 @@ class CarryoverWindow(Adw.ApplicationWindow):
         content_box.append(qa_grid)
 
         self._home_sys_label = Gtk.Label()
+
+
+    # ── HOME SMART SCAN ANIMATION & SUGGESTIONS POPUP ──────────
+    def _tick_home_scanner(self):
+        if not getattr(self, '_home_scanning', False):
+            return False
+        self._home_scan_phase += 0.030 * self._home_scan_dir
+        if self._home_scan_phase >= 1.0:
+            self._home_scan_phase = 1.0
+            self._home_scan_dir = -1.0
+        elif self._home_scan_phase <= 0.0:
+            self._home_scan_phase = 0.0
+            self._home_scan_dir = 1.0
+        tex = get_svg_texture(make_scanner_svg(self._home_scan_phase))
+        if tex and hasattr(self, 'scanner_img'):
+            self.scanner_img.set_from_paintable(tex)
+        return True
+
+    def on_home_analyze_clicked(self, _):
+        if getattr(self, '_home_scanning', False):
+            return
+        self._home_scanning = True
+        self._home_scan_phase = 0.0
+        self._home_scan_dir = 1.0
+        self.home_analyze_btn.set_sensitive(False)
+        self.home_analyze_btn_lbl.set_text("Analyzing System...")
+        self.home_analyze_arrow.set_text("⋯")
+
+        tex = get_svg_texture(make_scanner_svg(0.0))
+        if tex and hasattr(self, 'scanner_img'):
+            self.scanner_img.set_from_paintable(tex)
+
+        GLib.timeout_add(30, self._tick_home_scanner)
+
+        def worker():
+            import time
+            start_t = time.time()
+            suggestions, total_size = self._gather_smart_suggestions()
+            elapsed = time.time() - start_t
+            if elapsed < 1.8:
+                time.sleep(1.8 - elapsed)
+            GLib.idle_add(self._on_home_scan_complete, suggestions, total_size)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_home_scan_complete(self, suggestions, total_size):
+        self._home_scanning = False
+        tex = get_svg_texture(make_scanner_svg(None))
+        if tex and hasattr(self, 'scanner_img'):
+            self.scanner_img.set_from_paintable(tex)
+        self.home_analyze_btn.set_sensitive(True)
+        self.home_analyze_btn_lbl.set_text("Analyze My System")
+        self.home_analyze_arrow.set_text("→")
+        self.show_smart_suggestions_dialog(suggestions, total_size)
 
     def _make_core_action_card(self, page_key, icon_svg, title, sub):
         btn = Gtk.Button()
