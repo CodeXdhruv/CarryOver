@@ -1066,8 +1066,6 @@ class CarryoverWindow(Adw.ApplicationWindow):
             ("restore", "Restore"),
             ("mapper",  "Package Mapper"),
             ("doctor",  "Doctor"),
-            ("ansible", "Ansible Export"),
-            ("cloud",   "Cloud Sync"),
         ]
         for key, label in nav_items:
             btn = self._make_nav_btn(key, label)
