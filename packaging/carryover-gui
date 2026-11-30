@@ -673,6 +673,30 @@ SIDEBAR_ICONS = {
     "settings": '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>''',
 }
 
+
+SEARCH_ICON_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="16" height="16" fill="none">
+  <circle cx="9" cy="9" r="6" stroke="#1A2E22" stroke-width="2.2"/>
+  <line x1="13.5" y1="13.5" x2="17.5" y2="17.5" stroke="#1A2E22" stroke-width="2.2" stroke-linecap="round"/>
+</svg>'''
+
+CORE_ICONS = {
+    "backup": '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none">
+  <path d="M16 6v14m-6-6l6-6 6 6" stroke="#274E37" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M7 21v2.5A2.5 2.5 0 0 0 9.5 26h13a2.5 2.5 0 0 0 2.5-2.5V21" stroke="#274E37" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>''',
+    "restore": '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none">
+  <path d="M7 16a9 9 0 1 0 2.6-6.4L7 12" stroke="#274E37" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="7 6 7 12 13 12" stroke="#274E37" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>''',
+    "mapper": '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none">
+  <circle cx="16" cy="8" r="3.2" stroke="#274E37" stroke-width="2.4"/>
+  <circle cx="8" cy="23" r="3.2" stroke="#274E37" stroke-width="2.4"/>
+  <circle cx="24" cy="23" r="3.2" stroke="#274E37" stroke-width="2.4"/>
+  <line x1="16" y1="11.2" x2="9.5" y2="20.5" stroke="#274E37" stroke-width="2.4"/>
+  <line x1="16" y1="11.2" x2="22.5" y2="20.5" stroke="#274E37" stroke-width="2.4"/>
+</svg>''',
+}
+
 def get_fast_system_info():
     distro, version = "Linux", ""
     if os.path.exists("/etc/os-release"):
@@ -972,326 +996,139 @@ class CarryoverWindow(Adw.ApplicationWindow):
     #  PAGE: HOME DASHBOARD
     # ════════════════════════════════════════════════════════
     def _build_home_page(self):
-        # Outer scroll
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         self._stack.add_named(scroll, "home")
 
-        home_vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        home_vbox.set_vexpand(True)
-        home_vbox.set_hexpand(True)
-        scroll.set_child(home_vbox)
+        content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        content_box.set_margin_start(40)
+        content_box.set_margin_end(40)
+        content_box.set_margin_top(28)
+        content_box.set_margin_bottom(36)
+        scroll.set_child(content_box)
 
-        # ── TOP HERO SECTION (Spans full width, exactly matching tagged image) ──
-        hero_overlay = Gtk.Overlay()
-        hero_overlay.set_hexpand(True)
+        # Header greeting
+        header = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        header.set_margin_bottom(20)
 
-        # Base background container
-        hero_bg_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        hero_bg_box.add_css_class("hero-top-section")
-        hero_bg_box.set_hexpand(True)
-        hero_bg_box.set_size_request(-1, 230)
-
-        hero_spacer = Gtk.Box(hexpand=True)
-        hero_bg_box.append(hero_spacer)
-
-        # Mountain + Tux image from assets folder
-        serene_img_path = find_asset("Serene Mountains with Linux Penguin.png")
-        if serene_img_path:
-            serene_pic = Gtk.Picture.new_for_filename(serene_img_path)
-            serene_pic.set_can_shrink(True)
-            serene_pic.set_content_fit(Gtk.ContentFit.CONTAIN)
-            serene_pic.set_halign(Gtk.Align.END)
-            serene_pic.set_valign(Gtk.Align.FILL)
-            serene_pic.set_size_request(690, 230)
-            hero_bg_box.append(serene_pic)
-        else:
-            tux_img = make_svg_image(HERO_TUX_SVG)
-            tux_img.set_valign(Gtk.Align.END)
-            tux_img.set_halign(Gtk.Align.END)
-            hero_bg_box.append(tux_img)
-
-        hero_overlay.set_child(hero_bg_box)
-
-        # Text overlay on left side
-        text_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        text_col.set_halign(Gtk.Align.START)
-        text_col.set_valign(Gtk.Align.CENTER)
-        text_col.set_margin_start(36)
-        text_col.set_margin_top(16)
-        text_col.set_margin_bottom(16)
-
-        self._home_welcome_lbl = Gtk.Label(label="Welcome back 👋", xalign=0)
+        self._home_welcome_lbl = Gtk.Label(label="Welcome back, User 👋", xalign=0)
         self._home_welcome_lbl.add_css_class("home-welcome-label")
-        text_col.append(self._home_welcome_lbl)
+        header.append(self._home_welcome_lbl)
 
-        title_lbl = Gtk.Label(label="CarryOver", xalign=0)
-        title_lbl.add_css_class("home-title")
-        text_col.append(title_lbl)
+        t_lbl = Gtk.Label(label="CarryOver", xalign=0)
+        t_lbl.add_css_class("home-title")
+        header.append(t_lbl)
 
         sub_lbl = Gtk.Label(
-            label="Migrate, backup, and reproduce your entire\nLinux workstation — across distributions.",
-            xalign=0, wrap=True
+            label="Migrate, backup, and reproduce your entire Linux workstation — across distributions.",
+            xalign=0
         )
         sub_lbl.add_css_class("home-subtitle")
-        text_col.append(sub_lbl)
+        header.append(sub_lbl)
+        content_box.append(header)
 
-        # 4 Feature Pills exactly matching tagged image
-        pills_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, margin_top=14)
-        pill_defs = [
-            ("🔒", "Encrypted"),
-            ("⇄", "Cross-Distro"),
-            ("☁", "Cloud Sync"),
-            ("</>", "Ansible")
-        ]
-        for icon_symbol, pill_name in pill_defs:
-            p_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            p_box.add_css_class("feature-pill")
-            ic = Gtk.Label(label=icon_symbol)
-            nm = Gtk.Label(label=pill_name)
-            p_box.append(ic)
-            p_box.append(nm)
-            pills_box.append(p_box)
-        text_col.append(pills_box)
+        # Hero Banner Graphic
+        hero_banner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        hero_banner.set_margin_bottom(22)
+        hero_img = make_svg_image(HERO_BANNER_SVG)
+        hero_img.set_halign(Gtk.Align.END)
+        hero_banner.append(hero_img)
+        content_box.append(hero_banner)
 
-        hero_overlay.add_overlay(text_col)
-        home_vbox.append(hero_overlay)
-
-        # ── TWO-COLUMN DASHBOARD AREA (Below the full-width hero) ──
-        columns_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=20)
-        columns_box.set_hexpand(True)
-        columns_box.set_vexpand(True)
-        columns_box.set_margin_start(32)
-        columns_box.set_margin_end(28)
-        columns_box.set_margin_top(16)
-        columns_box.set_margin_bottom(28)
-
-        # LEFT COLUMN (Smart Search & Analyze, Quick Actions, Estimated Size)
-        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, hexpand=True)
-        columns_box.append(left)
-
-        # Smart Analyze Card
-        analyze_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=20)
+        # Smart Search & Analyze Card (Extended Full Width)
+        analyze_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=24)
         analyze_card.add_css_class("analyze-card")
+        analyze_card.set_hexpand(True)
 
         analyze_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, hexpand=True, valign=Gtk.Align.CENTER)
-        a_title = Gtk.Label(label="Smart Search & Analyze", xalign=0)
-        a_title.add_css_class("analyze-card-title")
-        a_sub = Gtk.Label(
-            label="Scan your system to find what to backup,\nestimate size, and get personalized suggestions.",
+        ac_title = Gtk.Label(label="Smart Search & Analyze", xalign=0)
+        ac_title.add_css_class("analyze-card-title")
+        analyze_text.append(ac_title)
+
+        ac_sub = Gtk.Label(
+            label="Scan your system to find what to backup, estimate size, and get personalized suggestions.",
             xalign=0, wrap=True
         )
-        a_sub.add_css_class("analyze-card-sub")
-        analyze_text.append(a_title)
-        analyze_text.append(a_sub)
+        ac_sub.add_css_class("analyze-card-sub")
+        analyze_text.append(ac_sub)
 
-        analyze_btn = Gtk.Button(label="🔍  Analyze My System  →")
-        analyze_btn.add_css_class("analyze-btn")
-        analyze_btn.set_valign(Gtk.Align.END)
-        analyze_btn.set_halign(Gtk.Align.START)
-        analyze_btn.connect("clicked", lambda _: self._navigate("backup"))
-        analyze_text.append(analyze_btn)
+        # White pill button with search icon and arrow
+        self.home_analyze_btn = Gtk.Button()
+        self.home_analyze_btn.add_css_class("analyze-btn")
+        self.home_analyze_btn.set_halign(Gtk.Align.START)
+        self.home_analyze_btn.connect("clicked", getattr(self, 'on_home_analyze_clicked', lambda _: None))
+
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        btn_box.set_margin_start(4)
+        btn_box.set_margin_end(4)
+        search_icon = make_svg_image(SEARCH_ICON_SVG, 16)
+        self.home_analyze_btn_lbl = Gtk.Label(label="Analyze My System")
+        self.home_analyze_btn_lbl.add_css_class("analyze-btn-text")
+        self.home_analyze_arrow = Gtk.Label(label="→")
+        self.home_analyze_arrow.add_css_class("analyze-btn-arrow")
+        btn_box.append(search_icon)
+        btn_box.append(self.home_analyze_btn_lbl)
+        btn_box.append(self.home_analyze_arrow)
+        self.home_analyze_btn.set_child(btn_box)
+
+        analyze_text.append(self.home_analyze_btn)
         analyze_card.append(analyze_text)
 
-        # Animated canvas radar orb
-        self._home_orb = Gtk.DrawingArea()
-        self._home_orb.set_content_width(130)
-        self._home_orb.set_content_height(130)
-        self._home_orb.set_draw_func(self._draw_home_orb)
-        self._home_orb_phase = 0.0
-        GLib.timeout_add(50, self._tick_home_orb)
-        analyze_card.append(self._home_orb)
-        left.append(analyze_card)
+        # Scanner graphic placeholder
+        self.scanner_img = Gtk.Box()
+        analyze_card.append(self.scanner_img)
+        content_box.append(analyze_card)
 
-        # Quick Actions Section
-        qa_header = Gtk.Label(label="Quick Actions", xalign=0)
-        qa_header.add_css_class("section-title")
-        qa_header.set_margin_top(18)
-        qa_header.set_margin_bottom(10)
-        left.append(qa_header)
+        # Core Actions Section (Extended Full Width)
+        qa_header = Gtk.Label(label="Core Actions", xalign=0)
+        qa_header.add_css_class("core-actions-title")
+        qa_header.set_margin_top(20)
+        qa_header.set_margin_bottom(14)
+        content_box.append(qa_header)
 
-        qa_grid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        qa_grid.set_margin_bottom(14)
+        qa_grid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
+        qa_grid.set_hexpand(True)
+        qa_grid.set_margin_bottom(16)
         qa_items = [
-            ("backup",   "backup",  "Create Backup",    "Save your system setup", True),
-            ("restore",  "restore", "Restore Setup",    "Recreate on a new system", False),
-            ("mapper",   "mapper",  "Map Packages",     "Translate across distros", False),
-            ("settings", "ansible", "Export Playbook",  "Generate Ansible config", False),
+            ("backup",  "backup",  "Create Backup", "Save your system setup"),
+            ("restore", "restore", "Restore Setup", "Recreate on a new system"),
+            ("mapper",  "mapper",  "Map Packages",  "Translate packages across distros"),
         ]
-        for page_key, icon_key, title, sub, is_active in qa_items:
-            card = self._make_qa_card(page_key, icon_key, title, sub, is_active)
+        for page_key, icon_key, title, sub in qa_items:
+            card = self._make_core_action_card(page_key, CORE_ICONS[icon_key], title, sub)
             qa_grid.append(card)
-        left.append(qa_grid)
+        content_box.append(qa_grid)
 
-        # Estimated size card
-        size_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        size_card.add_css_class("estimated-size-card")
-        size_card.set_hexpand(True)
+        self._home_sys_label = Gtk.Label()
 
-        size_icon = Gtk.Image(icon_name="drive-harddisk-symbolic", pixel_size=28)
-        size_icon.set_opacity(0.5)
-        size_card.append(size_icon)
-
-        size_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
-        st1 = Gtk.Label(label="What will be backed up?", xalign=0)
-        st1.add_css_class("heading")
-        st2 = Gtk.Label(label="Home, dotfiles, projects, and installed packages.", xalign=0)
-        st2.add_css_class("caption")
-        size_text.append(st1)
-        size_text.append(st2)
-        size_card.append(size_text)
-
-        self._home_size_lbl = Gtk.Label(label="~  —  GB", xalign=1)
-        self._home_size_lbl.add_css_class("size-estimate-label")
-        est_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
-        est_col.append(self._home_size_lbl)
-        est_meta = Gtk.Label(label="Estimated size", xalign=1)
-        est_meta.add_css_class("caption")
-        est_col.append(est_meta)
-        size_card.append(est_col)
-        left.append(size_card)
-
-        # RIGHT COLUMN (Readiness + Snapshots)
-        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        right.set_size_request(280, -1)
-        columns_box.append(right)
-
-        # System Readiness Card
-        readiness_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        readiness_card.add_css_class("side-panel-card")
-
-        rh = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        r_icon = Gtk.Image(icon_name="security-high-symbolic", pixel_size=16)
-        r_icon.set_opacity(0.7)
-        r_title = Gtk.Label(label="System Readiness", xalign=0, hexpand=True)
-        r_title.add_css_class("side-panel-title")
-        r_arrow = Gtk.Button(icon_name="go-next-symbolic")
-        r_arrow.add_css_class("flat")
-        r_arrow.connect("clicked", lambda _: self._navigate("doctor"))
-        rh.append(r_icon)
-        rh.append(r_title)
-        rh.append(r_arrow)
-        readiness_card.append(rh)
-
-        r_sub = Gtk.Label(label="Your system is ready for backup.", xalign=0)
-        r_sub.add_css_class("caption")
-        r_sub.add_css_class("dim-label")
-        readiness_card.append(r_sub)
-
-        self._readiness_items_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self._readiness_items_box.set_margin_top(2)
-        for label in ["restic", "rclone", "SSH permissions", "Disk space"]:
-            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            dot = Gtk.Label(label="✓")
-            dot.add_css_class("success")
-            lbl = Gtk.Label(label=label, xalign=0)
-            lbl.add_css_class("readiness-item-label")
-            row.append(dot)
-            row.append(lbl)
-            self._readiness_items_box.append(row)
-        readiness_card.append(self._readiness_items_box)
-        right.append(readiness_card)
-
-        # Recent Snapshots Card
-        snapshots_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        snapshots_card.add_css_class("side-panel-card")
-        snapshots_card.set_vexpand(True)
-
-        sh = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        s_icon = Gtk.Image(icon_name="document-open-recent-symbolic", pixel_size=16)
-        s_icon.set_opacity(0.7)
-        s_title = Gtk.Label(label="Recent Snapshots", xalign=0, hexpand=True)
-        s_title.add_css_class("side-panel-title")
-        s_arrow = Gtk.Button(icon_name="go-next-symbolic")
-        s_arrow.add_css_class("flat")
-        s_arrow.connect("clicked", lambda _: self._navigate("restore"))
-        sh.append(s_icon)
-        sh.append(s_title)
-        sh.append(s_arrow)
-        snapshots_card.append(sh)
-
-        self._snapshots_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=2)
-        no_snap = Gtk.Label(label="No snapshots found.\nCreate a backup to get started.", wrap=True, xalign=0)
-        no_snap.add_css_class("caption")
-        no_snap.add_css_class("dim-label")
-        self._snapshots_box.append(no_snap)
-        snapshots_card.append(self._snapshots_box)
-        right.append(snapshots_card)
-
-        # System info label
-        self._home_sys_label = Gtk.Label(label="Detecting system...", xalign=0, wrap=True)
-        self._home_sys_label.add_css_class("caption")
-        self._home_sys_label.add_css_class("dim-label")
-        self._home_sys_label.set_margin_top(4)
-        right.append(self._home_sys_label)
-
-        home_vbox.append(columns_box)
-
-    def _make_qa_card(self, page_key, icon_key, title, sub, is_active):
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        if is_active:
-            card.add_css_class("quick-action-card-active")
-        else:
-            card.add_css_class("quick-action-card")
-        card.set_hexpand(True)
-
+    def _make_core_action_card(self, page_key, icon_svg, title, sub):
         btn = Gtk.Button()
-        btn.set_has_frame(False)
-        btn.add_css_class("flat")
+        btn.add_css_class("core-action-btn")
         btn.set_hexpand(True)
+        btn.set_has_frame(False)
 
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=4, margin_bottom=4,
-                        margin_start=2, margin_end=2)
-        icon_img = make_svg_image(QUICK_ICONS[icon_key], 36)
-        icon_img.set_halign(Gtk.Align.START)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        inner.set_halign(Gtk.Align.CENTER)
+        inner.set_valign(Gtk.Align.CENTER)
+
+        icon_img = make_svg_image(icon_svg, 38)
+        icon_img.set_halign(Gtk.Align.CENTER)
         inner.append(icon_img)
 
-        t = Gtk.Label(label=title, xalign=0)
-        t.add_css_class("quick-action-title-active" if is_active else "quick-action-title")
-        s = Gtk.Label(label=sub, xalign=0, wrap=True)
-        s.add_css_class("quick-action-sub-active" if is_active else "quick-action-sub")
+        t = Gtk.Label(label=title)
+        t.add_css_class("core-action-title")
+        t.set_halign(Gtk.Align.CENTER)
+        t.set_justify(Gtk.Justification.CENTER)
         inner.append(t)
+
+        s = Gtk.Label(label=sub)
+        s.add_css_class("core-action-sub")
+        s.set_halign(Gtk.Align.CENTER)
+        s.set_justify(Gtk.Justification.CENTER)
         inner.append(s)
+
         btn.set_child(inner)
-
         btn.connect("clicked", lambda _, k=page_key: self._navigate(k))
-        # Wrap button into the card box to inherit styling
-        wrapper = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        if is_active:
-            wrapper.add_css_class("quick-action-card-active")
-        else:
-            wrapper.add_css_class("quick-action-card")
-        wrapper.set_hexpand(True)
-        wrapper.append(btn)
-        return wrapper
-
-    def _draw_home_orb(self, area, cr, w, h):
-        cx, cy = w / 2, h / 2
-        # Outer glow rings
-        for r, alpha in [(45, 0.08), (35, 0.14), (25, 0.22)]:
-            cr.set_source_rgba(0.49, 0.78, 0.63, alpha)
-            cr.arc(cx, cy, r, 0, 2 * math.pi)
-            cr.fill()
-        # Rotating arc
-        p = self._home_orb_phase
-        cr.set_line_cap(cairo.LINE_CAP_ROUND)
-        cr.set_line_width(3)
-        cr.set_source_rgba(0.49, 0.78, 0.63, 0.9)
-        cr.arc(cx, cy, 42, p, p + math.pi * 1.2)
-        cr.stroke()
-        cr.set_line_width(1.5)
-        cr.set_source_rgba(0.67, 0.88, 0.75, 0.55)
-        cr.arc(cx, cy, 50, -p * 0.7, -p * 0.7 + math.pi * 0.8)
-        cr.stroke()
-        # Center dot
-        cr.set_source_rgba(0.78, 0.94, 0.86, 1.0)
-        cr.arc(cx, cy, 5, 0, 2 * math.pi)
-        cr.fill()
-
-    def _tick_home_orb(self):
-        self._home_orb_phase = (self._home_orb_phase + 0.06) % (2 * math.pi)
-        if hasattr(self, '_home_orb'):
-            self._home_orb.queue_draw()
-        return True  # keep ticking
+        return btn
 
     # ════════════════════════════════════════════════════════
     #  PAGE: BACKUP
