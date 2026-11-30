@@ -123,53 +123,76 @@ label.dim-label {
 /* ── Global ── */
 window { background-color: #F5F0EB; }
 
-/* ── Sidebar ── */
+/* ── Sidebar (Clean White with Dark Forest Charcoal Text) ── */
 .sidebar {
-    background-color: #1E3328;
-    border-right: 1px solid rgba(0,0,0,0.25);
-    min-width: 200px;
-    }
-.sidebar-logo-box { padding: 20px 16px 8px 16px; }
+    background-color: #FFFFFF;
+    border-right: 1px solid rgba(0, 0, 0, 0.07);
+    min-width: 215px;
+}
+.sidebar-logo-box {
+    padding: 24px 20px 16px 20px;
+}
 .sidebar-app-name {
-    font-size: 15px;
-    font-weight: 700;
-    color: #FFFFFF;
-    margin-top: 6px;
+    font-size: 20px;
+    font-weight: 800;
+    color: #162C20;
+    margin-top: 8px;
+    letter-spacing: -0.4px;
 }
 .sidebar-nav-btn {
-    border-radius: 10px;
-    margin: 1px 10px;
+    border-radius: 12px;
+    margin: 2px 12px;
     padding: 10px 14px;
-    font-size: 13.5px;
-    color: rgba(255,255,255,0.72);
     background: transparent;
     border: none;
     transition: background 150ms ease, color 150ms ease;
 }
+.sidebar-nav-btn label {
+    font-size: 14px;
+    font-weight: 600;
+    color: #26382E;
+}
 .sidebar-nav-btn:hover {
-    background-color: rgba(255,255,255,0.08);
-    color: #FFFFFF;
+    background-color: rgba(43, 82, 56, 0.08);
+}
+.sidebar-nav-btn:hover label {
+    color: #142419;
 }
 .sidebar-nav-active {
-    background-color: #2D5A3D;
+    background-color: #274E37;
+    border-radius: 12px;
+}
+.sidebar-nav-active label {
     color: #FFFFFF;
-    font-weight: 600;
+    font-weight: 700;
+}
+.sidebar-nav-active:hover {
+    background-color: #224530;
+}
+.sidebar-nav-active:hover label {
+    color: #FFFFFF;
 }
 .sidebar-section-label {
-    color: rgba(255,255,255,0.35);
-    font-size: 10px;
+    color: rgba(26, 46, 34, 0.45);
+    font-size: 10.5px;
     font-weight: 700;
     letter-spacing: 0.8px;
-    margin: 10px 20px 2px 20px;
+    margin: 12px 20px 4px 20px;
 }
 .sidebar-settings-btn {
-    border-radius: 10px;
-    margin: 2px 10px;
+    border-radius: 12px;
+    margin: 2px 12px;
     padding: 10px 14px;
-    font-size: 13px;
-    color: rgba(255,255,255,0.65);
     background: transparent;
     border: none;
+}
+.sidebar-settings-btn label {
+    font-size: 14px;
+    font-weight: 600;
+    color: #26382E;
+}
+.sidebar-settings-btn:hover {
+    background-color: rgba(43, 82, 56, 0.08);
 }
 
 /* ── Main content area ── */
@@ -638,6 +661,18 @@ def make_svg_image(svg_str, size=None):
     return Gtk.Image(icon_name="image-missing-symbolic")
 
 
+
+SIDEBAR_ICONS = {
+    "home": '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5H4.5A1.5 1.5 0 0 1 3 20v-9.5z"/><polyline points="9 21 9 12 15 12 15 21"/></svg>''',
+    "backup": '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13m-5-5l5-5 5 5"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17"/></svg>''',
+    "restore": '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><polyline points="3 3 3 8 8 8"/></svg>''',
+    "mapper": '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z M2 12l10 5 10-5 M2 17l10 5 10-5"/></svg>''',
+    "doctor": '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>''',
+    "ansible": '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/></svg>''',
+    "cloud": '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>''',
+    "settings": '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>''',
+}
+
 def get_fast_system_info():
     distro, version = "Linux", ""
     if os.path.exists("/etc/os-release"):
@@ -838,7 +873,7 @@ class CarryoverWindow(Adw.ApplicationWindow):
         # Logo + app name
         logo_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         logo_box.add_css_class("sidebar-logo-box")
-        logo_img = make_svg_image(ICON_LOGO_SVG, 42)
+        logo_img = make_svg_image(SIDEBAR_BRAND_LOGO_SVG, 38)
         logo_img.set_halign(Gtk.Align.START)
         logo_box.append(logo_img)
         app_name = Gtk.Label(label="CarryOver", xalign=0)
@@ -846,22 +881,19 @@ class CarryoverWindow(Adw.ApplicationWindow):
         logo_box.append(app_name)
         sidebar.append(logo_box)
 
-        sep1 = Gtk.Separator()
-        sep1.set_margin_top(8)
-        sep1.set_margin_bottom(6)
-        sidebar.append(sep1)
-
-        # Nav items
+        # Nav items matching the mockup exactly
         self._nav_btns = {}
         nav_items = [
-            ("home",    "go-home-symbolic",                    "Home"),
-            ("backup",  "drive-harddisk-symbolic",             "Backup"),
-            ("restore", "view-refresh-symbolic",               "Restore"),
-            ("mapper",  "emblem-synchronizing-symbolic",       "Package Mapper"),
-            ("doctor",  "preferences-system-details-symbolic", "Doctor"),
+            ("home",    "Home"),
+            ("backup",  "Backup"),
+            ("restore", "Restore"),
+            ("mapper",  "Package Mapper"),
+            ("doctor",  "Doctor"),
+            ("ansible", "Ansible Export"),
+            ("cloud",   "Cloud Sync"),
         ]
-        for key, icon, label in nav_items:
-            btn = self._make_nav_btn(key, icon, label)
+        for key, label in nav_items:
+            btn = self._make_nav_btn(key, label)
             sidebar.append(btn)
             self._nav_btns[key] = btn
 
@@ -870,38 +902,56 @@ class CarryoverWindow(Adw.ApplicationWindow):
         spacer.set_vexpand(True)
         sidebar.append(spacer)
 
-        sep2 = Gtk.Separator()
-        sep2.set_margin_bottom(6)
-        sidebar.append(sep2)
-
         # Settings at bottom
-        settings_btn = self._make_nav_btn("settings", "emblem-system-symbolic", "Settings")
+        settings_btn = self._make_nav_btn("settings", "Settings")
+        settings_btn.set_margin_bottom(16)
         sidebar.append(settings_btn)
         self._nav_btns["settings"] = settings_btn
 
         return sidebar
 
-    def _make_nav_btn(self, key, icon, label):
+    def _make_nav_btn(self, key, label):
         btn = Gtk.Button()
         btn.add_css_class("sidebar-nav-btn")
         btn.set_has_frame(False)
-        inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        img = Gtk.Image(icon_name=icon, pixel_size=16)
-        img.set_opacity(0.8)
+        inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+
+        svg_template = SIDEBAR_ICONS.get(key, "")
+        tex_normal = get_svg_texture(svg_template.format(color="#24382C"))
+        tex_active = get_svg_texture(svg_template.format(color="#FFFFFF"))
+
+        img = Gtk.Image.new_from_paintable(tex_normal) if tex_normal else Gtk.Image(icon_name="image-missing-symbolic")
+        img.set_pixel_size(18)
         lbl = Gtk.Label(label=label, xalign=0, hexpand=True)
+        lbl.add_css_class("sidebar-nav-label")
         inner.append(img)
         inner.append(lbl)
         btn.set_child(inner)
+
+        btn._tex_normal = tex_normal
+        btn._tex_active = tex_active
+        btn._icon_img = img
         btn.connect("clicked", lambda _, k=key: self._navigate(k))
         return btn
 
     def _navigate(self, page_key):
-        # Update button active states
+        # Update button active states and swap icon textures
         for k, b in self._nav_btns.items():
-            b.remove_css_class("sidebar-nav-active")
-        if page_key in self._nav_btns:
-            self._nav_btns[page_key].add_css_class("sidebar-nav-active")
-        self._stack.set_visible_child_name(page_key)
+            if k == page_key:
+                b.add_css_class("sidebar-nav-active")
+                if hasattr(b, '_icon_img') and hasattr(b, '_tex_active') and b._tex_active:
+                    b._icon_img.set_from_paintable(b._tex_active)
+            else:
+                b.remove_css_class("sidebar-nav-active")
+                if hasattr(b, '_icon_img') and hasattr(b, '_tex_normal') and b._tex_normal:
+                    b._icon_img.set_from_paintable(b._tex_normal)
+
+        if page_key == "ansible":
+            self._stack.set_visible_child_name("settings")
+        elif page_key == "cloud":
+            self._stack.set_visible_child_name("backup")
+        elif page_key in ["home", "backup", "restore", "mapper", "doctor", "settings"]:
+            self._stack.set_visible_child_name(page_key)
 
     # ── BACKGROUND INIT ──────────────────────────────────────
     def _init_background_data(self):
